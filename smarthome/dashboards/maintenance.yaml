@@ -75,30 +75,15 @@ views:
   path: links
   icon: mdi:link-variant
   cards:
-  - type: entities
+  - type: markdown
     title: Device web interfaces
-    # Hostnames from home-network.nix; resolved by blocky under l.nathan.gs.
-    entities:
-    - type: weblink
-      name: WTW (Itho WiFi add-on)
-      url: http://wtw-itho.l.nathan.gs/
-      icon: mdi:fan
-    - type: weblink
-      name: SmartGateways P1 (electricity / gas)
-      url: http://smartgatewayp1.l.nathan.gs/
-      icon: mdi:meter-electric
-    - type: weblink
-      name: SmartGateways Water
-      url: http://smartgatewaywater.l.nathan.gs/
-      icon: mdi:water
-    - type: weblink
-      name: Zigbee2MQTT
-      url: https://z2m.l.nathan.gs/
-      icon: mdi:zigbee
-    - type: button
-      name: Zigbee2MQTT via WireGuard
-      icon: mdi:vpn
-      action_name: Open
-      tap_action:
-        action: url
-        url_path: https://z2m.wg.nathan.gs/
+    # Hostnames from home-network.nix. LAN names resolve directly via blocky;
+    # the WireGuard column goes through nhtpc (services/lan-device-proxy.nix
+    # for the plain devices, the service's own nginx vhost for z2m).
+    content: |
+      | Device | LAN | WireGuard |
+      |---|---|---|
+      | WTW (Itho WiFi add-on) | [wtw-itho.l](http://wtw-itho.l.nathan.gs/) | [wtw-itho.wg](http://wtw-itho.wg.nathan.gs/) |
+      | SmartGateways P1 (electricity / gas) | [smartgatewayp1.l](http://smartgatewayp1.l.nathan.gs/) | [smartgatewayp1.wg](http://smartgatewayp1.wg.nathan.gs/) |
+      | SmartGateways Water | [smartgatewaywater.l](http://smartgatewaywater.l.nathan.gs/) | [smartgatewaywater.wg](http://smartgatewaywater.wg.nathan.gs/) |
+      | Zigbee2MQTT | [z2m.l](https://z2m.l.nathan.gs/) | [z2m.wg](https://z2m.wg.nathan.gs/) |
