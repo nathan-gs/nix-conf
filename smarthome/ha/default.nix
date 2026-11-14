@@ -155,6 +155,8 @@ in
                   |rejectattr('entity_id', 'contains', 'sensor.audi_a6_car_')
                   |rejectattr('entity_id', 'contains', 'sensor.nphone_p10pro_car_')
                   |rejectattr('entity_id', 'contains', 'notify.audi_a6')
+                  |rejectattr('entity_id', 'contains', 'sensor.car_car_a6_inspection_distance')
+                  
                   ${rejectDisabledZigbee}
               %}
               {{ entities|map(attribute='entity_id')|reject('has_value')|list|sort }}
