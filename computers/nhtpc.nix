@@ -31,6 +31,7 @@
       ../services/jellyfin.nix
       ../services/nginx.nix
       ../services/blocky.nix
+      ../services/lan-device-proxy.nix
       ../services/dhcp.nix
       #../services/smb.nix
       #../services/ollama.nix
