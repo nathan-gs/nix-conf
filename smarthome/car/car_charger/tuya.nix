@@ -348,27 +348,41 @@
             name = "system/car_charger/solar_charge_eligible";
             unique_id = "system_car_charger_solar_charge_eligible";
             icon = "mdi:solar-power";
-            # "Would the house import without the car?" — the car's own load is excluded, or
-            # starting it knocks out its own eligibility. That is what happened on 2026-11-14,
-            # ~40 start/stop cycles in a day when this read electricity_delivery_power_15m_estimated:
-            # a 2.3 kW car on 2.3 kW of sun pushed the estimate from 0.10 past 0.4 within a
-            # minute of every start. The estimate can't simply have the car subtracted: its
-            # banked part already holds the car's energy for the quarter, and its 1-min mean lags
-            # car_charger_power (computed from the set current, it steps ~2s after the switch,
-            # while DSMR follows ~8-10s later), so every current step-down would read as house
-            # import. Instantaneous grid minus car is the target_current pattern for the same
-            # reason. delay_off absorbs that DSMR lag and short house spikes (kettle, oven
-            # preheat); a real loss of surplus still stops the car a minute later. Quarter-peak
-            # protection does not rely on this — max_threshold and target_current's peak budget
-            # cover it.
+            # "At the 6 A minimum, would the car import less than 0.4 kW?" — judged on the
+            # surplus the house leaves for the car, with the car's own load added back so that
+            # starting it cannot knock out its own eligibility.
+            #
+            # History (2026-11-14):
+            # - This used to read electricity_delivery_power_15m_estimated, which includes the
+            #   car: a 2.3 kW car on 2.3 kW of sun pushed it past 0.4 within a minute of every
+            #   start, ~40 start/stop cycles in a day.
+            # - The first fix, max(0, grid - car) < 0.4, only asked "is the house self-sufficient
+            #   without the car" and never "is there enough surplus *for* the car": at 14:35 it
+            #   kept the car at 6 A (1.38 kW) on a 0.18 kW surplus, 1.2 kW from the grid.
+            #
+            # surplus = car + export - import - battery (battery power is + discharging), so a
+            # discharging house battery never counts as surplus, while a charging one does: the
+            # hybrid inverter gives up battery charge before it imports, as before.
+            #
+            # Instantaneous DSMR, not the 1-min mean or the 15m estimate: car_charger_power is
+            # computed from the set current and steps ~2s after the switch, DSMR ~8-10s later; a
+            # mean lags by a minute and every current step-down would read as lost surplus (the
+            # target_current pattern). delay_off absorbs the remaining DSMR lag and short house
+            # spikes (kettle, oven preheat); a real loss of surplus still stops the car a minute
+            # later. Quarter-peak protection does not rely on this — max_threshold and
+            # target_current's peak budget cover it.
             delay_off = "00:01:00";
             state = ''
               {% set battery = states('sensor.system_house_pv_battery_soc') | int(10) %}
               {% set solar = states('sensor.electricity_solar_power_mean_15m') | float(0) %}
-              {% set grid_kw = states('sensor.electricity_grid_consumed_power') | float(0) / 1000 %}
+              {% set import_kw = states('sensor.electricity_grid_consumed_power') | float(0) / 1000 %}
+              {% set export_kw = states('sensor.electricity_grid_returned_power') | float(0) / 1000 %}
+              {% set battery_kw = states('sensor.electricity_battery_power') | float(0) / 1000 %}
               {% set car_kw = states('sensor.car_charger_power') | int(0) / 1000 %}
-              {% set house_import_kw = [0, grid_kw - car_kw] | max %}
-              {{ solar > 1400 and house_import_kw < 0.4 and battery > 15 }}
+              {% set surplus_kw = car_kw + export_kw - import_kw - battery_kw %}
+              {% set min_car_kw = 6 * 230 / 1000 %}
+              {% set import_at_min_kw = min_car_kw - surplus_kw %}
+              {{ solar > 1400 and import_at_min_kw < 0.4 and battery > 15 }}
             '';
           }
           {
