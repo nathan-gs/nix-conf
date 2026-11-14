@@ -11,7 +11,13 @@ let
   # Plain HTTP: the device UIs are HTTP-only and have no auth, so the source
   # ACL (nginxLanOnly) is the only gate, same as z2m. Linked from the
   # Maintenance dashboard (smarthome/dashboards/maintenance.yaml).
-  proxied = [ "wtw-itho" "smartgatewayp1" "smartgatewaywater" ];
+  # port: where the device serves its UI (the SmartGateways readers do not
+  # use 80). The WG name is served on plain :80 so the link needs no port.
+  proxied = [
+    { name = "wtw-itho"; port = 80; }
+    { name = "smartgatewayp1"; port = 81; }
+    { name = "smartgatewaywater"; port = 82; }
+  ];
 
   devices = config.homeNetwork.devices;
   ipOf = name:
@@ -19,11 +25,11 @@ let
     in if d == null then throw "lan-device-proxy: ${name} is not in home-network.nix" else d.ip;
 in
 {
-  services.nginx.virtualHosts = lib.listToAttrs (map (name:
+  services.nginx.virtualHosts = lib.listToAttrs (map ({ name, port }:
     lib.nameValuePair "${name}.wg.nathan.gs" {
       extraConfig = config.homeNetwork.nginxLanOnly;
       locations."/" = {
-        proxyPass = "http://${ipOf name}";
+        proxyPass = "http://${ipOf name}:${toString port}";
         proxyWebsockets = true; # the Itho add-on frontend uses a websocket
       };
     }) proxied);
