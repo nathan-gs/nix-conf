@@ -84,6 +84,6 @@ views:
       | Device | LAN | WireGuard |
       |---|---|---|
       | WTW (Itho WiFi add-on) | [wtw-itho.l](http://wtw-itho.l.nathan.gs/) | [wtw-itho.wg](http://wtw-itho.wg.nathan.gs/) |
-      | SmartGateways P1 (electricity / gas) | [smartgatewayp1.l](http://smartgatewayp1.l.nathan.gs/) | [smartgatewayp1.wg](http://smartgatewayp1.wg.nathan.gs/) |
-      | SmartGateways Water | [smartgatewaywater.l](http://smartgatewaywater.l.nathan.gs/) | [smartgatewaywater.wg](http://smartgatewaywater.wg.nathan.gs/) |
+      | SmartGateways P1 (electricity / gas) | [smartgatewayp1.l](http://smartgatewayp1.l.nathan.gs:81/) | [smartgatewayp1.wg](http://smartgatewayp1.wg.nathan.gs/) |
+      | SmartGateways Water | [smartgatewaywater.l](http://smartgatewaywater.l.nathan.gs:82/) | [smartgatewaywater.wg](http://smartgatewaywater.wg.nathan.gs/) |
       | Zigbee2MQTT | [z2m.l](https://z2m.l.nathan.gs/) | [z2m.wg](https://z2m.wg.nathan.gs/) |
