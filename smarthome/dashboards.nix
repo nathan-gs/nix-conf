@@ -10,6 +10,7 @@ let
     { url = "air-quality"; title = "Air Quality"; icon = "mdi:approximately-equal"; file = "air_quality.yaml"; }
     { url = "dashboard-maintenance"; title = "Maintenance"; icon = "mdi:wrench"; file = "maintenance.yaml"; }
     { url = "room-control"; title = "Room Control"; icon = "mdi:home"; file = "room_control.yaml"; }
+    { url = "dashboard-battery"; title = "Battery"; icon = "mdi:home-battery"; file = "battery.yaml"; }
   ];
 in
 {
