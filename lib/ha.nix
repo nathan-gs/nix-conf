@@ -204,7 +204,7 @@ let
     };
 
     notify = title: message: {
-      service = "notify.notify";
+      service = "notify.mobile_app_nphone_p10pro";
       data = {
         title = title;
         message = message;
