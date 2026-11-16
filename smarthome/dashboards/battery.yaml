@@ -1,0 +1,426 @@
+# Home battery dashboard — Pylontech stack behind the Solis inverter.
+#
+# Registered as a YAML-mode dashboard from smarthome/dashboards.nix, so it is
+# NOT editable in the HA UI: edit this file and switch.
+#
+# Two sources, deliberately shown side by side:
+#   sensor.system_house_pv_battery_*   Solis over CAN — what automations use.
+#   sensor.pylontech_<model>_pack_<n>_* pylontech2mqtt over RS485 (5 min poll)
+#                                       — per-pack + per-cell diagnostics, see
+#                                       smarthome/energy/solar/pylontech.nix.
+#
+# One column per pack: US5000 (addr 2) left, US3000C (addr 3) right — same
+# layout rule as server-health.yaml (sections are dealt into columns in order,
+# so max_columns: 2 with the packs first pins the sides).
+#
+# Why "Pack SoC vs Solis SoC" is on here: each BMS coulomb-counts its own SoC
+# and only re-zeroes it on a full absorb. When it drifts low, the
+# cell-imbalance alert (which gates on *pack* SoC < 90 %) fires on the normal
+# 90–100 % LFP knee — the 2026-11-16 alert was exactly that.
+title: Battery
+
+views:
+  - title: Overview
+    path: overview
+    type: sections
+    max_columns: 2
+    icon: mdi:home-battery
+    badges:
+      - type: entity
+        entity: binary_sensor.pylontech_system_alarm
+        name: BMS alarm
+        color: red
+      - type: entity
+        entity: binary_sensor.solar_battery_rebalance_overdue
+        name: Rebalance
+        color: orange
+      - type: entity
+        entity: sensor.system_house_pv_battery_soc
+        name: SoC
+      - type: entity
+        entity: sensor.system_house_pv_battery_soh
+        name: SoH
+      - type: entity
+        entity: sensor.system_house_pv_battery_power_net
+        name: Power
+
+    sections:
+      # ---- column 1: US5000 ------------------------------------------------
+      - type: grid
+        cards:
+          - type: heading
+            heading: US5000 · pack 2
+            heading_style: title
+            icon: mdi:battery-high
+          - type: tile
+            entity: sensor.pylontech_us5000_pack_2_state_of_charge
+            name: SoC
+          - type: tile
+            entity: sensor.pylontech_us5000_pack_2_remaining_capacity
+            name: Remaining
+          - type: tile
+            entity: sensor.pylontech_us5000_pack_2_current
+            name: Current
+          - type: tile
+            entity: sensor.pylontech_us5000_pack_2_voltage
+            name: Voltage
+          - type: tile
+            entity: sensor.pylontech_us5000_pack_2_cell_imbalance
+            name: Cell spread
+            color: amber
+          - type: tile
+            entity: sensor.pylontech_us5000_pack_2_cell_max_voltage
+            name: Top cell
+          - type: tile
+            entity: sensor.pylontech_us5000_pack_2_cell_min_voltage
+            name: Bottom cell
+          - type: tile
+            entity: sensor.pylontech_us5000_pack_2_max_temperature
+            name: Max temp
+          - type: tile
+            entity: sensor.pylontech_us5000_pack_2_cycles
+            name: Cycles
+          - type: tile
+            entity: sensor.pylontech_us5000_pack_2_total_capacity
+            name: Capacity
+
+      # ---- column 2: US3000C -----------------------------------------------
+      - type: grid
+        cards:
+          - type: heading
+            heading: US3000C · pack 3
+            heading_style: title
+            icon: mdi:battery-medium
+          - type: tile
+            entity: sensor.pylontech_us3000c_pack_3_state_of_charge
+            name: SoC
+          - type: tile
+            entity: sensor.pylontech_us3000c_pack_3_remaining_capacity
+            name: Remaining
+          - type: tile
+            entity: sensor.pylontech_us3000c_pack_3_current
+            name: Current
+          - type: tile
+            entity: sensor.pylontech_us3000c_pack_3_voltage
+            name: Voltage
+          - type: tile
+            entity: sensor.pylontech_us3000c_pack_3_cell_imbalance
+            name: Cell spread
+            color: amber
+          - type: tile
+            entity: sensor.pylontech_us3000c_pack_3_cell_max_voltage
+            name: Top cell
+          - type: tile
+            entity: sensor.pylontech_us3000c_pack_3_cell_min_voltage
+            name: Bottom cell
+          - type: tile
+            entity: sensor.pylontech_us3000c_pack_3_max_temperature
+            name: Max temp
+          - type: tile
+            entity: sensor.pylontech_us3000c_pack_3_cycles
+            name: Cycles
+          - type: tile
+            entity: sensor.pylontech_us3000c_pack_3_total_capacity
+            name: Capacity
+
+      # ---- column 1: stack as the inverter sees it ---------------------------
+      - type: grid
+        cards:
+          - type: heading
+            heading: Stack (Solis / CAN)
+            icon: mdi:solar-power-variant
+          - type: tile
+            entity: sensor.system_house_pv_battery_soc
+            name: SoC
+          - type: tile
+            entity: sensor.system_house_pv_battery_soh
+            name: SoH
+          - type: tile
+            entity: sensor.system_house_pv_battery_power_net
+            name: Net power
+          - type: tile
+            entity: sensor.system_house_pv_battery_voltage_bms
+            name: BMS voltage
+          - type: tile
+            entity: sensor.system_house_pv_battery_charge_current_limitation_bms
+            name: Charge limit
+          - type: tile
+            entity: sensor.system_house_pv_battery_discharge_current_limitation_bms
+            name: Discharge limit
+          - type: tile
+            entity: sensor.system_house_pv_today_battery_charge_energy
+            name: Charged today
+          - type: tile
+            entity: sensor.system_house_pv_today_battery_discharge_energy
+            name: Discharged today
+          - type: markdown
+            grid_options:
+              columns: full
+            content: |
+              {% set r = states('sensor.pylontech_us5000_pack_2_remaining_capacity') | float(0)
+                       + states('sensor.pylontech_us3000c_pack_3_remaining_capacity') | float(0) %}
+              {% set t = states('sensor.pylontech_us5000_pack_2_total_capacity') | float(0)
+                       + states('sensor.pylontech_us3000c_pack_3_total_capacity') | float(0) %}
+              {% set packs = (100 * r / t) | round(1) if t > 0 else none %}
+              {% set solis = states('sensor.system_house_pv_battery_soc') | float(none) %}
+              | | SoC |
+              |---|---:|
+              | Solis (CAN) | {{ solis }} % |
+              | Packs, Ah-weighted | {{ packs }} % |
+              | **Drift** | **{{ (solis - packs) | round(1) if packs is not none and solis is not none else '–' }} pp** |
+
+              A drift of more than a few points means the BMS coulomb counters
+              need a full absorb to re-zero (see Rebalance).
+
+      # ---- column 2: BMS alarm + rebalance -----------------------------------
+      - type: grid
+        cards:
+          - type: heading
+            heading: BMS alarm & rebalance
+            icon: mdi:battery-alert
+            badges:
+              - type: entity
+                entity: binary_sensor.pylontech_system_alarm
+          - type: markdown
+            grid_options:
+              columns: full
+            content: |
+              {% set a = state_attr('binary_sensor.pylontech_system_alarm', 'active_alarms') or [] %}
+              {% if is_state('binary_sensor.pylontech_system_alarm', 'on') %}
+              <ha-alert alert-type="warning" title="BMS reports">{{ a | join(', ') }}</ha-alert>
+              {% elif is_state('binary_sensor.pylontech_system_alarm', 'off') %}
+              <ha-alert alert-type="success">No BMS alarms</ha-alert>
+              {% else %}
+              <ha-alert alert-type="info">pylontech2mqtt not reporting</ha-alert>
+              {% endif %}
+              Changed {{ relative_time(states.binary_sensor.pylontech_system_alarm.last_changed) }} ago.
+              `alarm_status_1` = {{ state_attr('binary_sensor.pylontech_system_alarm', 'alarm_status_1') }},
+              `protection_status_1` = {{ state_attr('binary_sensor.pylontech_system_alarm', 'protection_status_1') }}
+          - type: tile
+            entity: sensor.solar_battery_days_since_rebalance
+            name: Days since rebalance
+          - type: tile
+            entity: input_number.solar_battery_rebalance_max_days
+            name: Max days
+          - type: tile
+            entity: input_datetime.solar_battery_last_rebalance
+            name: Last rebalance
+          - type: tile
+            entity: sensor.solar_battery_rebalance_absorb_remaining
+            name: Absorb remaining
+          - type: tile
+            entity: input_boolean.solar_battery_rebalance_active
+            name: Rebalance running
+          - type: tile
+            entity: binary_sensor.solar_battery_rebalance_solar_enough
+            name: Solar enough
+          - type: button
+            name: Start rebalance
+            icon: mdi:battery-sync
+            tap_action:
+              action: perform-action
+              perform_action: automation.trigger
+              target:
+                entity_id: automation.solar_battery_pylontech_rebalance_run
+              confirmation:
+                text: Start a rebalance (may grid-charge at ~1 kW)?
+          - type: button
+            name: Cancel rebalance
+            icon: mdi:battery-remove
+            tap_action:
+              action: perform-action
+              perform_action: automation.trigger
+              target:
+                entity_id: automation.solar_battery_pylontech_rebalance_cancel
+              confirmation:
+                text: Cancel the running rebalance?
+
+  # Per-cell voltages, straight from the cell_voltages attribute. ▲ marks the
+  # top cell, ▼ the bottom one; the bar is mV above the bottom cell.
+  - title: Cells
+    path: cells
+    type: sections
+    max_columns: 2
+    icon: mdi:view-grid
+    sections:
+      - type: grid
+        cards:
+          - type: heading
+            heading: US5000 · pack 2
+            heading_style: title
+          - type: markdown
+            grid_options:
+              columns: full
+            content: |
+              {% set e = 'sensor.pylontech_us5000_pack_2_cell_imbalance' %}
+              {% set v = state_attr(e, 'cell_voltages') or [] %}
+              {% if v %}
+              {% set lo = v | min %}{% set hi = v | max %}
+              Spread **{{ states(e) | int(0) }} mV**, {{ lo }}–{{ hi }} V,
+              pack SoC {{ states('sensor.pylontech_us5000_pack_2_state_of_charge') }} %
+              · {{ relative_time(states[e].last_updated) }} ago
+
+              | Cell | V | +mV | |
+              |---:|---:|---:|:---|
+              {% for c in v -%}
+              {% set d = ((c - lo) * 1000) | round(0) | int -%}
+              | {{ loop.index }} | {{ '%.3f' | format(c) }} | {{ d }} | {{ '█' * ((d / 5) | round(0, 'ceil') | int) }} {{ '▲' if c == hi and hi != lo else ('▼' if c == lo and hi != lo else '') }} |
+              {% endfor %}
+              {% else %}
+              No cell data.
+              {% endif %}
+      - type: grid
+        cards:
+          - type: heading
+            heading: US3000C · pack 3
+            heading_style: title
+          - type: markdown
+            grid_options:
+              columns: full
+            content: |
+              {% set e = 'sensor.pylontech_us3000c_pack_3_cell_imbalance' %}
+              {% set v = state_attr(e, 'cell_voltages') or [] %}
+              {% if v %}
+              {% set lo = v | min %}{% set hi = v | max %}
+              Spread **{{ states(e) | int(0) }} mV**, {{ lo }}–{{ hi }} V,
+              pack SoC {{ states('sensor.pylontech_us3000c_pack_3_state_of_charge') }} %
+              · {{ relative_time(states[e].last_updated) }} ago
+
+              | Cell | V | +mV | |
+              |---:|---:|---:|:---|
+              {% for c in v -%}
+              {% set d = ((c - lo) * 1000) | round(0) | int -%}
+              | {{ loop.index }} | {{ '%.3f' | format(c) }} | {{ d }} | {{ '█' * ((d / 5) | round(0, 'ceil') | int) }} {{ '▲' if c == hi and hi != lo else ('▼' if c == lo and hi != lo else '') }} |
+              {% endfor %}
+              {% else %}
+              No cell data.
+              {% endif %}
+
+  - title: History
+    path: history
+    type: sections
+    max_columns: 2
+    icon: mdi:chart-line
+    sections:
+      - type: grid
+        column_span: 2
+        cards:
+          - type: custom:apexcharts-card
+            grid_options:
+              columns: full
+            header:
+              show: true
+              title: SoC — Solis vs each pack's own counter (48 h)
+              show_states: true
+              colorize_states: true
+            graph_span: 48h
+            yaxis:
+              - min: 0
+                max: 100
+                decimals: 0
+            series:
+              - entity: sensor.system_house_pv_battery_soc
+                name: Solis
+                stroke_width: 2
+                curve: stepline
+              - entity: sensor.pylontech_us5000_pack_2_state_of_charge
+                name: US5000
+                stroke_width: 1
+              - entity: sensor.pylontech_us3000c_pack_3_state_of_charge
+                name: US3000C
+                stroke_width: 1
+
+          - type: custom:apexcharts-card
+            grid_options:
+              columns: full
+            header:
+              show: true
+              title: Top / bottom cell voltage (48 h) — warning ≈ 3.55–3.6 V
+              show_states: true
+              colorize_states: true
+            graph_span: 48h
+            yaxis:
+              - min: 3.0
+                max: 3.65
+                decimals: 2
+            apex_config:
+              annotations:
+                yaxis:
+                  - y: 3.55
+                    borderColor: '#e53935'
+                    strokeDashArray: 4
+                    label:
+                      text: cell high
+                  - y: 3.05
+                    borderColor: '#fb8c00'
+                    strokeDashArray: 4
+                    label:
+                      text: cell-low alert
+            series:
+              - entity: sensor.pylontech_us5000_pack_2_cell_max_voltage
+                name: US5000 top
+              - entity: sensor.pylontech_us5000_pack_2_cell_min_voltage
+                name: US5000 bottom
+                opacity: 0.5
+              - entity: sensor.pylontech_us3000c_pack_3_cell_max_voltage
+                name: US3000C top
+              - entity: sensor.pylontech_us3000c_pack_3_cell_min_voltage
+                name: US3000C bottom
+                opacity: 0.5
+
+          - type: custom:apexcharts-card
+            grid_options:
+              columns: full
+            header:
+              show: true
+              title: Cell spread, daily max (14 d) — alert > 40 mV below 90 % pack SoC
+              show_states: true
+              colorize_states: true
+            graph_span: 14d
+            span:
+              end: day
+            apex_config:
+              annotations:
+                yaxis:
+                  - y: 40
+                    borderColor: '#fb8c00'
+                    strokeDashArray: 4
+            series:
+              - entity: sensor.pylontech_us5000_pack_2_cell_imbalance
+                name: US5000
+                type: column
+                group_by:
+                  func: max
+                  duration: 1d
+              - entity: sensor.pylontech_us3000c_pack_3_cell_imbalance
+                name: US3000C
+                type: column
+                group_by:
+                  func: max
+                  duration: 1d
+
+          - type: custom:apexcharts-card
+            grid_options:
+              columns: full
+            header:
+              show: true
+              title: Pack temperature (7 d) — alert > 45 °C
+              show_states: true
+              colorize_states: true
+            graph_span: 7d
+            series:
+              - entity: sensor.pylontech_us5000_pack_2_max_temperature
+                name: US5000 max
+              - entity: sensor.pylontech_us3000c_pack_3_max_temperature
+                name: US3000C max
+
+          - type: history-graph
+            title: BMS alarm & rebalance (14 d)
+            hours_to_show: 336
+            entities:
+              - entity: binary_sensor.pylontech_system_alarm
+                name: BMS alarm
+              - entity: input_boolean.solar_battery_rebalance_active
+                name: Rebalance running
+              - entity: binary_sensor.solar_battery_rebalance_overdue
+                name: Overdue
