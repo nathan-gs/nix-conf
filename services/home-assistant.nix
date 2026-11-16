@@ -80,9 +80,15 @@
       };
       mqtt = {};
       lovelace = {
+        # resource_mode is yaml, so only this list is loaded — the storage-mode
+        # resource that customLovelaceModules registers is ignored. Point at the
+        # Nix-managed copy (same package as customLovelaceModules below) instead of
+        # the old hand-copied /local/apexcharts-card.js 2.0.4, which predates
+        # grid_options and so broke every apexcharts card in a sections view.
+        # The version query busts the browser cache on each upgrade.
         resources = [
           {
-            url = "/local/apexcharts-card.js?v=2.0.4";
+            url = "/local/nixos-lovelace-modules/apexcharts-card.js?v=${pkgs.nixpkgs-unstable.home-assistant-custom-lovelace-modules.apexcharts-card.version}";
             type = "module";
           }
           {
