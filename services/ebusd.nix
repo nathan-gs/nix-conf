@@ -55,11 +55,17 @@ let
 
   # See the PumpPower note above. Fails the build if upstream renames the
   # switch, rather than silently going back to device_class power.
+  #
+  # PumpEnergySaveCalculatedTimeMonitor (15.370) is a pump switch-off time in
+  # minutes, but the stock "energy|,Wh$" rule matches "Energy" in the name and
+  # sets device_class energy; HA rejects energy+min and drops the whole
+  # discovery config, so the entity was never created. Pin it to duration.
   mqttHassioCfg = pkgs.runCommand "ebusd-mqtt-hassio.cfg" { } ''
     awk '
       $0 == "type_switch-number =" {
         print
         print "    sensor,,measurement = ^PumpPowervalue,$"
+        print "    sensor,duration,measurement = ^PumpEnergySaveCalculatedTimeMonitorvalue,min$"
         found = 1
         next
       }
