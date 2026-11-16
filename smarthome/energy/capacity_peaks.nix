@@ -238,7 +238,7 @@
         condition = [];
         action = [
           {
-            service = "notify.notify";
+            service = "notify.mobile_app_nphone_p10pro";
             data = {
               title = "Electricity Peak";
               message = ''
