@@ -1211,7 +1211,7 @@ views:
   - type: entities
     entities:
     - entity: sensor.floor0_bureau_rtv_na_battery
-    - entity: sensor.floor0_bureau_temperature_na_battery
+    - entity: sensor.floor0_bureau_switchbot_battery
     - entity: sensor.floor0_keuken_rtv_na_battery
     - entity: sensor.floor0_keuken_temperature_na_battery
     - entity: sensor.floor0_living_rtv_vooraan_battery
@@ -1224,7 +1224,7 @@ views:
     - entity: sensor.floor1_badkamer_rtv_na_battery
     - entity: sensor.floor1_badkamer_temperature_na_battery
     - entity: sensor.floor1_fen_rtv_na_battery
-    - entity: sensor.floor1_fen_temperature_na_battery
+    - entity: sensor.floor1_fen_switchbot_battery
     - entity: sensor.floor1_morgane_rtv_na_battery
     - entity: sensor.floor1_morgane_temperature_na_battery
     - entity: sensor.floor1_nikolai_rtv_na_battery
