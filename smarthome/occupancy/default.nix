@@ -143,7 +143,7 @@ in
           (v:
             {
               service = "input_boolean.turn_off";
-              target.entity_id = "input_boolean.${v}";
+              target.entity_id = "input_boolean.${v}_in_use";
             }
           )
           rooms.all;
