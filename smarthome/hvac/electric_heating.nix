@@ -3,6 +3,12 @@
 let
   autoWantedHeader = import ./temperature_sets.nix;
 
+  # How far above the Itho's frost setpoint (its own raw reading) the WTW
+  # pre-heater starts. The setpoint sits at a true -0.5 °C
+  # (itho_temperature_offset.nix), so 2.0 starts the heater at a true
+  # ~1.5 °C, well before the Itho would slow its supply fan.
+  frostHeaterMargin = 2.0;
+
   automateTurnOn = v:
     {
       id = "${v}_turn_on";
@@ -68,14 +74,15 @@ in
               {% set inlet_temp_aq = states('sensor.system_wtw_air_quality_inlet_temperature') | float(5) %}
               {# Compared in the Itho's own (biased) reading against its own
                  frost setpoint, so the NTC's offset cancels out: the heater
-                 starts just before the Itho's frost protection would. That
-                 setpoint is kept at a true ~1 °C by itho_temperature_offset.nix.
-                 This NTC is downstream of the heater, which keeps it a
-                 feedback loop on the air actually entering the unit. #}
+                 starts frostHeaterMargin before the Itho's frost protection
+                 would. That setpoint is kept at a true -0.5 °C by
+                 itho_temperature_offset.nix. This NTC is downstream of the
+                 heater, which keeps it a feedback loop on the air actually
+                 entering the unit. #}
               {% set inlet_temp_wtw = states('sensor.itho_wtw_inlet_temperature_raw') | float(5) %}
               {% set frost_setpoint = states('sensor.itho_wtw_setting_frost_temperature') | float(3.5) %}
               {% set not_overheating = inlet_temp_aq < 41 %}
-              {% if inlet_temp_wtw < frost_setpoint + 0.5 and not_overheating %}
+              {% if inlet_temp_wtw < frost_setpoint + ${toString frostHeaterMargin} and not_overheating %}
                 true
               {% else %}
                 false
