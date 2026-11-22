@@ -208,6 +208,31 @@
     ];
   };
 
+  # A configuration change must *restart* HA, not "reload" it.
+  #
+  # The upstream module lists the rendered configuration.yaml as a
+  # reloadTrigger, so a switch that only changed the config sends HA a SIGHUP
+  # via ExecReload. But HA has no in-process reload of its YAML: its SIGHUP
+  # handler (helpers/signal.py) calls async_stop(RESTART_EXIT_CODE) — it exits
+  # with status 100 and relies on RestartForceExitStatus=100 to be started
+  # again. Usually that works and HA is back 15–20 s later. Occasionally the
+  # shutdown drags on (seen 2026-11-22: two minutes, with the stop stages'
+  # timeouts frozen by an integration) and the process ends with status 0
+  # instead. systemd reads a 0 as "stopped on purpose" and leaves HA down
+  # until someone notices.
+  #
+  # Mirroring the reload triggers into restartTriggers makes the unit file
+  # itself change whenever the config does, and switch-to-configuration then
+  # does an explicit stop + start. Same outcome as a successful SIGHUP, but
+  # systemd owns both halves and the exit code no longer matters.
+  systemd.services.home-assistant = {
+    restartTriggers = config.systemd.services.home-assistant.reloadTriggers;
+    # HA's own stop stages add up to 210 s in the worst case
+    # (core.py *_SHUTDOWN_TIMEOUT); the 90 s default would SIGKILL a slow
+    # shutdown like today's mid-way through the recorder's final writes.
+    serviceConfig.TimeoutStopSec = "4min";
+  };
+
   systemd.services.home-assistant-backup = {
     description = "home-assistant-backup"; 
     path = [ pkgs.gnutar pkgs.gzip ];
