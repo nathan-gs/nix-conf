@@ -129,8 +129,8 @@
           (
             ha.sensor.temperature "itho_wtw_inlet_temperature_correction" 
             ''
-              {% set raw = states('sensor.itho_wtw_inlet_temperature_raw') | float(0) %}
-              {% set outdoor = states('sensor.outdoor_temperature') | float(0) %}
+              {% set raw = states('sensor.itho_wtw_inlet_temperature_raw') | float(none) %}
+              {% set outdoor = states('sensor.outdoor_temperature') | float(none) %}
               {% set prev = states('sensor.itho_wtw_inlet_temperature_correction') | float(none) %}
               {# The pre-heater sits upstream of the Itho's intake NTC, so
                  while it runs (and while the duct cools down after) the
@@ -141,14 +141,19 @@
               {% set heater = states.switch.system_wtw_metering_plug_verwarming %}
               {% set heater_quiet = heater is not none and heater.state == 'off'
                    and (now() - heater.last_changed).total_seconds() > 900 %}
-              {% if outdoor > 0.5 and heater_quiet %}
+              {# No lower temperature bound on learning: the bias grows in the
+                 cold (≈4.5 °C at 0 °C against ≈2.5 °C in the week's average),
+                 and a gate at 0.5 °C excluded exactly the frost hours the
+                 setpoint exists for. Only a missing reading holds the last
+                 value. #}
+              {% if raw is not none and outdoor is not none and heater_quiet %}
                 {{ (outdoor - raw) | round(2) }}
+              {% elif prev is not none %}
+                {{ prev | round(2) }}
+              {% elif raw is not none %}
+                {{ (raw - 15.0) | round(2) }}
               {% else %}
-                {% if prev is not none %}
-                  {{ prev | round(2) }}
-                {% else %}
-                  {{ (raw - 15.0) | round(2) }}
-                {% endif %}
+                -2.5
               {% endif %}
             ''
           )
