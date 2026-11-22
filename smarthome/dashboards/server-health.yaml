@@ -802,15 +802,18 @@ views:
           # attributes carry min/max/jitter so those are not three more
           # entities per target.
           - type: markdown
+            # The `-` on the loop tags matters: without whitespace control each
+            # tag leaves an empty line, and an empty line ends a Markdown table
+            # after its header.
             content: |-
               {% set ts = states.binary_sensor
                    | selectattr('entity_id','search','^binary_sensor\\.system_network_latency_target_.*_reachable$')
                    | list %}
               | target | min | avg | max | jitter | loss |
               |---|---|---|---|---|---|
-              {% for t in ts %}
+              {%- for t in ts %}
               | {{ t.attributes.name }} | {{ t.attributes.rtt_min }} | {{ t.attributes.rtt }} | {{ t.attributes.rtt_max }} | {{ t.attributes.jitter }} | {{ t.attributes.loss }}% |
-              {% endfor %}
+              {%- endfor %}
           - type: custom:auto-entities
             show_empty: false
             card:
