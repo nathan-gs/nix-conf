@@ -40,11 +40,15 @@ let
       index = 1;
       key = "frost_temperature";
       offset = "sensor.itho_wtw_inlet_temperature_offset_cold";
-      # Roughly what the factory 3.5 °C setpoint already amounted to with
-      # the biased NTC, so the unit itself behaves as before; what changes
-      # is that the pre-heater (electric_heating.nix) now starts 0.5 °C
-      # above this, i.e. before frost protection instead of at ~-3 °C.
-      want = 1.0;
+      # Where the Itho's own frost protection (which slows the supply fan)
+      # kicks in. Kept low on purpose: the pre-heater is the first line of
+      # defence and the Itho's slowdown only a backstop for nights the
+      # heater cannot cover. -0.5 is what the factory 3.5 °C setting really
+      # meant with the NTC's ~4 °C cold bias. The pre-heater starts at a
+      # true ~1.5 °C, frostHeaterMargin in electric_heating.nix above this,
+      # and lifts the air ~0.6 °C, so the Itho only slows below ~-1.1 °C.
+      # Keep the two in step when changing either.
+      want = -0.5;
       step = 0.5; # "type": "float" on the unit
       min = 0;
       max = 7;
