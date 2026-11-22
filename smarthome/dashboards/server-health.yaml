@@ -780,6 +780,24 @@ views:
               exclude: []
             sort:
               method: friendly_name
+          # The gateway target is a constant in computers/nhtpc.nix while the
+          # modem reports the live lease gateway; a new lease can move it, and
+          # a probe of a stale address would read as the node being down.
+          - type: conditional
+            conditions:
+              - condition: template
+                value_template: >-
+                  {% set live = states('sensor.system_network_system_network_router_orange_cga_dhcp_ipaddressgw') %}
+                  {% set probed = state_attr('binary_sensor.system_network_latency_target_gateway_reachable','host') %}
+                  {{ live not in ['unknown','unavailable'] and probed is not none and live != probed }}
+            card:
+              type: markdown
+              content: |-
+                ⚠️ The modem's WAN gateway is now
+                **{{ states('sensor.system_network_system_network_router_orange_cga_dhcp_ipaddressgw') }}**
+                but the probe still pings
+                **{{ state_attr('binary_sensor.system_network_latency_target_gateway_reachable','host') }}** —
+                update the `gateway` target in computers/nhtpc.nix.
           # Per-run figures from each target's connectivity sensor, whose
           # attributes carry min/max/jitter so those are not three more
           # entities per target.

@@ -266,10 +266,13 @@ is one thing, a ping probe. Every minute it sends 10 pings (0.2 s apart) to each
 publishes RTT and loss under `system/network/latency`, one record per target at
 `system/network/latency/target/<name>`. It exists to watch a flaky cable node: the modem's DOCSIS
 counters say how the line *looks*, this says how it *feels*. Targets are declared in
-`computers/nhtpc.nix`: 1.1.1.1, 8.8.8.8, the nearest ISP hop that answers ICMP (212.65.36.179,
-found with traceroute: hop 1 is the modem, hop 2 the silent CMTS, hop 3 this Telenet router; it is
-configuration, so an ISP reroute may mean updating it), and `nnas.wg` which rides the same uplink
-inside WireGuard. The dashboard discovers them by entity-id shape, so adding one needs no other
+`computers/nhtpc.nix`: 1.1.1.1, 8.8.8.8, the cable gateway, and `nnas.wg` which rides the same
+uplink inside WireGuard. The gateway is the modem's WAN-lease gateway, the CMTS at the node (the
+far end of the coax); it is invisible to traceroute but answers echo directly. The modem publishes
+the live value as `sensor.system_network_system_network_router_orange_cga_dhcp_ipaddressgw`, and the
+target is a constant in Nix, so the dashboard shows a warning when the two differ (a new lease can
+move it) — update the constant then; the dashboard's heading badge and problem routing need no
+change. The dashboard discovers them by entity-id shape, so adding one needs no other
 change. No ping sample is skipped: the first-packet penalty is ARP/route warmup and this host talks
 to the modem constantly; 10 samples is what keeps one lost packet (10%) under the 20% problem line.
 A future area goes under its own `system/network/<area>` topic with its own line in the broker ACL
