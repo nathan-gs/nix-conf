@@ -13,7 +13,7 @@
 # with no edit, matching how the alerting in smarthome/system/servers.nix works.
 #
 # Three views: Overview and Disks cover the two servers; Network covers the
-# path to the internet (blocky + the Technicolor modem), which is not
+# path to the internet (blocky, the Technicolor modem, the ping probe), which is not
 # server-health2mqtt data at all but fails in ways that look identical from
 # the sofa.
 title: Server health
@@ -518,6 +518,13 @@ views:
       - type: entity
         entity: sensor.system_network_wireguard_peers_online
         name: VPN peers
+      - type: entity
+        entity: sensor.system_network_latency_target_cloudflare_rtt
+        name: Latency
+      - type: entity
+        entity: binary_sensor.system_network_latency_problem
+        name: Latency
+        color: red
 
     sections:
       - type: grid
@@ -746,6 +753,83 @@ views:
           - type: tile
             entity: sensor.system_network_system_network_router_orange_wifi_5_ghz
             name: 5 GHz
+
+      # Ping probe (services/latency2mqtt.nix): how the connection *feels*, next
+      # to the modem column that says how the line *looks*. Targets come from
+      # the module's own list in computers/nhtpc.nix and are discovered here by
+      # entity-id shape, so adding one needs no edit. Deliberately third, ahead
+      # of WireGuard: with max_columns 3 this owns the right-hand column and the
+      # VPN wraps underneath blocky, where it reads fine.
+      - type: grid
+        cards:
+          - type: heading
+            heading: Latency
+            heading_style: title
+            icon: mdi:timer-outline
+            badges:
+              - type: entity
+                entity: binary_sensor.system_network_latency_problem
+          - type: custom:auto-entities
+            show_empty: false
+            card:
+              type: entities
+              state_color: true
+            filter:
+              include:
+                - entity_id: sensor.system_network_latency_target_*_rtt
+              exclude: []
+            sort:
+              method: friendly_name
+          # Per-run figures from each target's connectivity sensor, whose
+          # attributes carry min/max/jitter so those are not three more
+          # entities per target.
+          - type: markdown
+            content: |-
+              {% set ts = states.binary_sensor
+                   | selectattr('entity_id','search','^binary_sensor\\.system_network_latency_target_.*_reachable$')
+                   | list %}
+              | target | min | avg | max | jitter | loss |
+              |---|---|---|---|---|---|
+              {% for t in ts %}
+              | {{ t.attributes.name }} | {{ t.attributes.rtt_min }} | {{ t.attributes.rtt }} | {{ t.attributes.rtt_max }} | {{ t.attributes.jitter }} | {{ t.attributes.loss }}% |
+              {% endfor %}
+          - type: custom:auto-entities
+            show_empty: false
+            card:
+              type: history-graph
+              hours_to_show: 24
+            filter:
+              include:
+                - entity_id: sensor.system_network_latency_target_*_rtt
+              exclude: []
+            sort:
+              method: friendly_name
+          # Loss is never null — a dead target has 100% loss — so unlike RTT
+          # this line survives an outage and shows it.
+          - type: custom:auto-entities
+            show_empty: false
+            card:
+              type: history-graph
+              hours_to_show: 24
+            filter:
+              include:
+                - entity_id: sensor.system_network_latency_target_*_loss
+              exclude: []
+            sort:
+              method: friendly_name
+          - type: conditional
+            conditions:
+              - condition: state
+                entity: binary_sensor.system_network_latency_problem
+                state: "on"
+            card:
+              type: markdown
+              content: |-
+                {% set ps = state_attr('binary_sensor.system_network_latency_problem','problems') %}
+                ### Open problems
+                {% for p in (ps or []) %}
+                - {{ p }}
+                {% endfor %}
 
       # WireGuard hub (services/wireguard2mqtt.nix). nhtpc is the only host that
       # can see peer state, so this is the hub's own view of its links.
