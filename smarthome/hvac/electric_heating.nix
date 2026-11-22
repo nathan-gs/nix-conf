@@ -3,141 +3,6 @@
 let
   autoWantedHeader = import ./temperature_sets.nix;
 
-  # The WTW pre-heater. Its target is judged in *true* temperature (see the
-  # binary sensor below): the Itho's own intake NTC read 4.1 °C on the night
-  # of 2026-11-22 while the air was at 0 °C, so a trigger on the raw reading
-  # against the Itho's setpoint never fired.
-  wtwHeater = "system_wtw_metering_plug_verwarming";
-  # True inlet temperature below which the heater starts: the frost setpoint
-  # itho_temperature_offset.nix aims for (1.0 °C) plus the same 0.5 °C head
-  # start the raw-based rule used to have.
-  wtwOnBelow = 1.5;
-  # What 500 W does to the airflow at the medium fan speed: ~0.6 °C
-  # (measured 2026-11-15: the downstream NTC rose 4.45 → 5.05 within a
-  # minute). Down to wtwOnBelow - wtwLift the heater can reach the line and
-  # the feedback loop below (a burst ends when the target clears) gives it a
-  # proportional duty by itself, up to continuous.
-  wtwLift = 0.6;
-  # Below that the target can never clear, and a plain loop would run the
-  # heater until morning for a lift that falls short anyway. So each burst is
-  # capped at wtwMaxOn minutes and followed by a cooldown that grows with the
-  # part of the deficit the heater cannot cover: wtwCooldownPerDeg minutes
-  # per °C of (wtwOnBelow - wtwLift - inlet). At 0 °C that is 3.6 min off per
-  # 2 on (36 %, ≈180 W); at -1 °C 7.6 min (21 %). The burst must outlast the
-  # ~1 min the NTC needs to see the heater, or the feedback never gets to
-  # end one; 2 min keeps a margin, 1 would not.
-  wtwMaxOn = 2;
-  wtwCooldownPerDeg = 4;
-  # Colder than this the heater cannot keep the Itho out of frost protection
-  # no matter what, so it is not worth running at all.
-  wtwOffBelow = -1.5;
-
-  wtwInlet = "sensor.itho_wtw_inlet_temperature_corrected";
-
-  fireAlarmOff = {
-    condition = "state";
-    entity_id = "input_boolean.fire_alarm_active";
-    state = "off";
-  };
-
-  wtwTurnOn = {
-    id = "${wtwHeater}_turn_on";
-    alias = "${wtwHeater}.turn_on";
-    trigger = [
-      {
-        platform = "state";
-        entity_id = "binary_sensor.${wtwHeater}_target";
-        to = "on";
-      }
-      # A restart mid-cycle kills the loop below with the heater possibly on;
-      # pick it up again (or let the turn_off automation's backstop end it).
-      {
-        platform = "homeassistant";
-        event = "start";
-      }
-    ];
-    condition = [
-      {
-        condition = "state";
-        entity_id = "binary_sensor.${wtwHeater}_target";
-        state = "on";
-      }
-      fireAlarmOff
-    ];
-    action = [
-      {
-        repeat = {
-          # Re-checked every cycle so a fire alarm raised mid-loop is not
-          # undone by the next turn_on (see automateTurnOn).
-          "while" = [
-            {
-              condition = "state";
-              entity_id = "binary_sensor.${wtwHeater}_target";
-              state = "on";
-            }
-            fireAlarmOff
-          ];
-          sequence = [
-            {
-              # Judged before the burst, while the NTC still reads the
-              # unheated air; right after a burst it would read ~wtwLift
-              # too warm and shorten every cooldown.
-              variables.cooldown = ''
-                {% set inlet = states('${wtwInlet}') | float(${toString wtwOnBelow}) %}
-                {% set unreachable = ${toString wtwOnBelow} - ${toString wtwLift} - inlet %}
-                {{ ([0, unreachable * ${toString wtwCooldownPerDeg} * 60] | max) | int }}
-              '';
-            }
-            {
-              service = "switch.turn_on";
-              target.entity_id = "switch.${wtwHeater}";
-            }
-            {
-              # Normal end of a burst: the heated air clears the target
-              # (the NTC downstream of the heater sees it within a minute).
-              wait_for_trigger = [
-                {
-                  platform = "state";
-                  entity_id = "binary_sensor.${wtwHeater}_target";
-                  to = "off";
-                }
-              ];
-              timeout.minutes = wtwMaxOn;
-              continue_on_timeout = true;
-            }
-            {
-              # Target cleared: the turn_off automation has it. Target held
-              # within reach of the line (cooldown 0): just re-arm the wait,
-              # the heater keeps running. Otherwise the capped burst is over.
-              "if" = [
-                {
-                  condition = "state";
-                  entity_id = "binary_sensor.${wtwHeater}_target";
-                  state = "on";
-                }
-                { condition = "template"; value_template = "{{ cooldown > 0 }}"; }
-              ];
-              "then" = [
-                {
-                  service = "switch.turn_off";
-                  target.entity_id = "switch.${wtwHeater}";
-                }
-                { delay = "{{ cooldown }}"; }
-              ];
-            }
-          ];
-        };
-      }
-      {
-        # Loop left because the target cleared or a fire alarm came up:
-        # either way the heater must be off.
-        service = "switch.turn_off";
-        target.entity_id = "switch.${wtwHeater}";
-      }
-    ];
-    mode = "single";
-  };
-
   automateTurnOn = v:
     {
       id = "${v}_turn_on";
@@ -201,25 +66,16 @@ in
             unique_id = "system_wtw_metering_plug_verwarming_target";
             state = ''
               {% set inlet_temp_aq = states('sensor.system_wtw_air_quality_inlet_temperature') | float(5) %}
-              {% set raw = states('sensor.itho_wtw_inlet_temperature_raw') | float(none) %}
-              {# True temperature of the air entering the unit
-                 (ventilation.nix). The Itho's intake NTC is downstream of the
-                 heater but reads warm by a bias that grows in the cold
-                 (≈2.5 °C averaged over a week, ≈4.5 °C at 0 °C): too much
-                 for the setpoint-shifting in itho_temperature_offset.nix to
-                 absorb, which is why the old raw-vs-setpoint rule missed the
-                 2026-11-22 frost night by 0.1 °C. Quiet, the corrected value
-                 is the outdoor temperature; while the heater runs it follows
-                 the heated air, which is the feedback that ends a burst. #}
-              {% set inlet = states('${wtwInlet}') | float(5) %}
-              {# Safety net in the Itho's own terms: never let its frost
-                 protection trip before the heater starts, whatever the bias. #}
+              {# Compared in the Itho's own (biased) reading against its own
+                 frost setpoint, so the NTC's offset cancels out: the heater
+                 starts just before the Itho's frost protection would. That
+                 setpoint is kept at a true ~1 °C by itho_temperature_offset.nix.
+                 This NTC is downstream of the heater, which keeps it a
+                 feedback loop on the air actually entering the unit. #}
+              {% set inlet_temp_wtw = states('sensor.itho_wtw_inlet_temperature_raw') | float(5) %}
               {% set frost_setpoint = states('sensor.itho_wtw_setting_frost_temperature') | float(3.5) %}
-              {% set itho_near_frost = raw is not none and raw < frost_setpoint + 0.5 %}
               {% set not_overheating = inlet_temp_aq < 41 %}
-              {# Below wtwOffBelow the heater cannot make a difference. #}
-              {% set worth_it = inlet >= ${toString wtwOffBelow} %}
-              {% if (inlet < ${toString wtwOnBelow} or itho_near_frost) and worth_it and not_overheating %}
+              {% if inlet_temp_wtw < frost_setpoint + 0.5 and not_overheating %}
                 true
               {% else %}
                 false
@@ -453,9 +309,9 @@ in
       }
     ];
 
-    "automation manual" = [ wtwTurnOn ]
-      ++ map (v: automateTurnOn v) [ "floor0_living_metering_plug_verwarming" "floor0_bureau_metering_plug_verwarming" "floor1_nikolai_metering_plug_verwarming" "floor1_badkamer_metering_plug_verwarming"]
-      ++ map (v: automateTurnOff v) [ wtwHeater "floor0_living_metering_plug_verwarming" "floor0_bureau_metering_plug_verwarming" "floor1_nikolai_metering_plug_verwarming" "floor1_badkamer_metering_plug_verwarming"];
+    "automation manual" = []
+      ++ map (v: automateTurnOn v) [ "system_wtw_metering_plug_verwarming" "floor0_living_metering_plug_verwarming" "floor0_bureau_metering_plug_verwarming" "floor1_nikolai_metering_plug_verwarming" "floor1_badkamer_metering_plug_verwarming"]
+      ++ map (v: automateTurnOff v) [ "system_wtw_metering_plug_verwarming" "floor0_living_metering_plug_verwarming" "floor0_bureau_metering_plug_verwarming" "floor1_nikolai_metering_plug_verwarming" "floor1_badkamer_metering_plug_verwarming"];
 
   };
 

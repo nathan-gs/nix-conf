@@ -10,10 +10,17 @@
 #   itho reading = true temperature - offset   (offset = outdoor - raw, < 0)
 #   setpoint     = wanted true temperature - offset
 #
-# The offset grows as it gets colder, and a 7-day average follows the
-# season: in winter it is learned at winter temperatures, which is when the
-# frost setpoint matters, and in summer at summer temperatures, which is
-# when the summer-day counter matters.
+# The offset grows as it gets colder, and much faster than a 7-day average
+# follows: on 2026-11-22 the week's average was -2.4 °C while the live
+# offset near 0 °C was -4.2 to -4.6 °C. With the frost setpoint shifted by
+# the average, the Itho read 4.1 °C against a 4.0 °C pre-heater line while
+# the air was at 0 °C, and the heater never started. So each setpoint is
+# shifted by the offset learned where it matters:
+#
+#   frost  : the mean offset over hours with outdoor below coldBelow, kept
+#            for 30 days so it survives a mild spell between frosts
+#   summer : the plain 7-day average, which in summer is learned at summer
+#            temperatures
 #
 # Writes go through the add-on's REST API, which only accepts indexes listed
 # under System > "Activate settings indexes". 1 and 10 must be in that list;
@@ -22,11 +29,17 @@
 let
   host = "http://wtw-itho.l.nathan.gs";
 
+  # Outdoor temperature below which the offset counts towards the frost
+  # setpoint. The correction sensor (ventilation.nix) only learns above
+  # 0.5 °C, so in practice this is the 0.5..3 °C band, just above frost.
+  coldBelow = 3;
+
   # Itho setting index -> the true temperature it should trigger at.
   setpoints = [
     {
       index = 1;
       key = "frost_temperature";
+      offset = "sensor.itho_wtw_inlet_temperature_offset_cold";
       # Roughly what the factory 3.5 °C setpoint already amounted to with
       # the biased NTC, so the unit itself behaves as before; what changes
       # is that the pre-heater (electric_heating.nix) now starts 0.5 °C
@@ -39,6 +52,7 @@ let
     {
       index = 10;
       key = "summer_temperature";
+      offset = "sensor.itho_wtw_inlet_temperature_offset";
       want = 19.0;
       step = 1; # "type": "int" on the unit: send whole degrees only
       min = 15;
@@ -62,6 +76,39 @@ in
         sampling_size = 20000;
         keep_last_sample = true;
         precision = 2;
+      }
+      {
+        # Mean over samples, not time: the cold-hours input below holds its
+        # value outside the cold band, and a held value adds no samples, so
+        # only offsets actually measured below coldBelow count.
+        platform = "statistics";
+        name = "itho_wtw_inlet_temperature_offset_cold";
+        unique_id = "itho_wtw_inlet_temperature_offset_cold";
+        entity_id = "sensor.itho_wtw_inlet_temperature_correction_cold";
+        state_characteristic = "mean";
+        max_age.days = 30;
+        sampling_size = 20000;
+        keep_last_sample = true;
+        precision = 2;
+      }
+    ];
+
+    template = [
+      {
+        sensor = [
+          (ha.sensor.temperature "itho_wtw_inlet_temperature_correction_cold" ''
+            {% set c = states('sensor.itho_wtw_inlet_temperature_correction') | float(none) %}
+            {% set outdoor = states('sensor.outdoor_temperature') | float(none) %}
+            {% set prev = states('sensor.itho_wtw_inlet_temperature_correction_cold') | float(none) %}
+            {% if c is not none and outdoor is not none and outdoor < ${toString coldBelow} %}
+              {{ c }}
+            {% elif prev is not none %}
+              {{ prev }}
+            {% else %}
+              {{ none }}
+            {% endif %}
+          '')
+        ];
       }
     ];
 
@@ -96,31 +143,23 @@ in
             event = "start";
           }
         ];
-        conditions = [
-          # Sanity band: a broken outdoor sensor must not drag the frost
-          # setpoint around. Measured offsets are -1 to -3.
-          (ha.condition.template ''
-            {% set o = states('sensor.itho_wtw_inlet_temperature_offset') | float(none) %}
-            {{ o is not none and -5 < o < 1 }}
-          '')
-        ];
         actions = [
           # Let the rest sensors poll once after a restart.
           { delay.minutes = 2; }
           {
             repeat.for_each = map (s: {
-              inherit (s) index key want step min max;
+              inherit (s) index key offset want step min max;
             }) setpoints;
             repeat.sequence = [
               {
                 variables = {
-                  offset = "{{ states('sensor.itho_wtw_inlet_temperature_offset') | float }}";
+                  offset = "{{ states(repeat.item.offset) | float(none) }}";
                   # Rounded to the setting's own step: no finer than the
                   # NTC can be trusted, and it keeps EEPROM writes rare.
                   # An int setting gets a bare integer ("21", not "21.0").
                   target = ''
                     {% set s = repeat.item.step %}
-                    {% set t = ((repeat.item.want - offset) / s) | round(0) * s %}
+                    {% set t = ((repeat.item.want - (offset if offset is not none else 0)) / s) | round(0) * s %}
                     {% set t = [repeat.item.max, [repeat.item.min, t] | max] | min %}
                     {{ t | int if s >= 1 else t }}
                   '';
@@ -129,6 +168,9 @@ in
               }
               {
                 "if" = [
+                  # Sanity band: a broken outdoor sensor must not drag the
+                  # setpoints around. Measured offsets are -1 to -5.
+                  (ha.condition.template ''{{ offset is not none and -7 < offset < 1 }}'')
                   (ha.condition.template ''{{ current is none or (target | float - current) | abs >= repeat.item.step }}'')
                 ];
                 "then" = [
