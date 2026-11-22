@@ -45,7 +45,7 @@ let
       # defence and the Itho's slowdown only a backstop for nights the
       # heater cannot cover. -0.5 is what the factory 3.5 °C setting really
       # meant with the NTC's ~4 °C cold bias. The pre-heater starts at a
-      # true ~1.5 °C, frostHeaterMargin in electric_heating.nix above this,
+      # true ~0.5 °C, frostHeaterMargin in electric_heating.nix above this,
       # and, running, lifts the air several °C (500 W at ~175 m³/h is ~8 °C),
       # so the Itho should only need to slow on a hard frost.
       # Keep the two in step when changing either.

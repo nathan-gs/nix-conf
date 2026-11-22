@@ -4,10 +4,15 @@ let
   autoWantedHeader = import ./temperature_sets.nix;
 
   # How far above the Itho's frost setpoint (its own raw reading) the WTW
-  # pre-heater starts. The setpoint sits at a true -0.5 °C
-  # (itho_temperature_offset.nix), so 2.0 starts the heater at a true
-  # ~1.5 °C, well before the Itho would slow its supply fan.
-  frostHeaterMargin = 2.0;
+  # pre-heater starts. Both are on the same biased NTC, so this gap does not
+  # depend on the bias. The setpoint sits at a true -0.5 °C
+  # (itho_temperature_offset.nix), so 1.0 starts the heater at a true
+  # ~0.5 °C. That is enough: running, the heater lifts the air several °C
+  # and catches up within one burst (on 2026-11-15 the reading never fell
+  # more than ~0.1 °C below the line between bursts). 2.0 would have cycled
+  # it 9.2 h on the night of 2026-11-22 against 3.6 h, all of it eating
+  # into the car charger's capacity-peak headroom.
+  frostHeaterMargin = 1.0;
 
   automateTurnOn = v:
     {
