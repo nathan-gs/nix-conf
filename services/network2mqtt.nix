@@ -300,7 +300,11 @@ in
         quiet = true;
       })
       {
+        # `after` without `wants` draws an evaluation warning; the timer's
+        # 2-minute OnBootSec is what really waits for the network, this just
+        # orders a boot-time run behind the broker.
         after = [ "network-online.target" "mosquitto.service" ];
+        wants = [ "network-online.target" ];
       };
 
     systemd.timers.network2mqtt = {
