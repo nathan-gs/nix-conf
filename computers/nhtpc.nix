@@ -48,7 +48,7 @@
       ../services/media-rsync.nix
       ../services/wireguard.nix
       ../services/wireguard2mqtt.nix
-      ../services/latency2mqtt.nix
+      ../services/network2mqtt.nix
       ../services/journal-remote.nix
     ];
 
@@ -74,9 +74,9 @@
   # alert because carrier routers deprioritise ICMP. nnas.wg rides over the
   # same uplink inside WireGuard, so a problem that shows on every target but
   # not there points at DNS or routing rather than the line.
-  latency2mqtt = {
+  network2mqtt = {
     enable = true;
-    password = config.secrets.mqtt.users.latency2mqtt.password;
+    password = config.secrets.mqtt.users.network2mqtt.password;
     targets = [
       { name = "cloudflare"; host = "1.1.1.1"; }
       { name = "google"; host = "8.8.8.8"; }

@@ -261,13 +261,19 @@ to just that. The first field of `wg show <iface> dump`'s first line is the inte
 key**; the script reads that line only for the listen port, and no key material of any kind — private,
 public or preshared — is ever published.
 
-`services/latency2mqtt.nix` (`nhtpc` only) pings a few fixed targets every minute and publishes
-RTT and loss under `system/network/latency`, one record per target at
+`services/network2mqtt.nix` (`nhtpc` only) is the home for network-path measurements; today that
+is one thing, a ping probe. Every minute it sends 10 pings (0.2 s apart) to each fixed target and
+publishes RTT and loss under `system/network/latency`, one record per target at
 `system/network/latency/target/<name>`. It exists to watch a flaky cable node: the modem's DOCSIS
 counters say how the line *looks*, this says how it *feels*. Targets are declared in
-`computers/nhtpc.nix` (1.1.1.1, 8.8.8.8, the nearest ISP hop that answers ICMP, and `nnas.wg`
-which rides the same uplink inside WireGuard); the dashboard discovers them by entity-id shape, so
-adding one needs no other change. Three entities per target (reachable, `rtt`, `loss`); min/max/
+`computers/nhtpc.nix`: 1.1.1.1, 8.8.8.8, the nearest ISP hop that answers ICMP (212.65.36.179,
+found with traceroute: hop 1 is the modem, hop 2 the silent CMTS, hop 3 this Telenet router; it is
+configuration, so an ISP reroute may mean updating it), and `nnas.wg` which rides the same uplink
+inside WireGuard. The dashboard discovers them by entity-id shape, so adding one needs no other
+change. No ping sample is skipped: the first-packet penalty is ARP/route warmup and this host talks
+to the modem constantly; 10 samples is what keeps one lost packet (10%) under the 20% problem line.
+A future area goes under its own `system/network/<area>` topic with its own line in the broker ACL
+in `services/mosquitto.nix`. Three entities per target (reachable, `rtt`, `loss`); min/max/
 jitter are attributes of the connectivity sensor. `loss` is never null so it survives an outage on
 a graph; `rtt` is null while nothing answers. Only targets with `alert = true` can raise a problem
 (the ISP hop does not — carrier routers deprioritise ICMP), judged per run against
@@ -279,8 +285,8 @@ per-run Started/Finished lines are dropped while the script's own stderr still r
 Same discovery/purge pair:
 
 ```sh
-sudo systemctl start latency2mqtt-purge      # drop the HA entities
-sudo systemctl start latency2mqtt-discovery  # recreate them
+sudo systemctl start network2mqtt-purge      # drop the HA entities
+sudo systemctl start network2mqtt-discovery  # recreate them
 ```
 
 `services/hw-health-report.nix` (monthly email, `nhtpc` only) is intentionally still in place:
