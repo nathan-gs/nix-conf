@@ -157,6 +157,25 @@
               {% endif %}
             ''
           )
+          (
+            # The Itho's intake reading with the live bias taken out: the
+            # outdoor temperature while the pre-heater is quiet, the heated
+            # air while it runs (the correction is held then). This is the
+            # number electric_heating.nix judges the pre-heater by.
+            ha.sensor.temperature "itho_wtw_inlet_temperature_corrected"
+            ''
+              {% set raw = states('sensor.itho_wtw_inlet_temperature_raw') | float(none) %}
+              {% set correction = states('sensor.itho_wtw_inlet_temperature_correction') | float(none) %}
+              {% set outdoor = states('sensor.outdoor_temperature') | float(none) %}
+              {% if raw is not none and correction is not none %}
+                {{ (raw + correction) | round(2) }}
+              {% elif outdoor is not none %}
+                {{ outdoor | round(2) }}
+              {% else %}
+                {{ none }}
+              {% endif %}
+            ''
+          )
         ];
       }
       {

@@ -12,14 +12,27 @@ let
   # itho_temperature_offset.nix aims for (1.0 °C) plus the same 0.5 °C head
   # start the raw-based rule used to have.
   wtwOnBelow = 1.5;
-  # 500 W in the intake duct lifts the airflow by only ~0.6 °C (measured
-  # 2026-11-15: the downstream NTC rose 4.45 → 5.05 within a minute). On a
-  # night well below wtwOnBelow the target can therefore never clear and the
-  # heater would run until morning. Cap it to a duty cycle instead: at most
-  # wtwMaxOn minutes on, then wtwCooldown minutes off, while the target holds.
-  # 3/7 is a 30 % duty, 150 W average, ≈1.5 kWh over a ten-hour frost night.
-  wtwMaxOn = 3;
-  wtwCooldown = 7;
+  # What 500 W does to the airflow at the medium fan speed: ~0.6 °C
+  # (measured 2026-11-15: the downstream NTC rose 4.45 → 5.05 within a
+  # minute). Down to wtwOnBelow - wtwLift the heater can reach the line and
+  # the feedback loop below (a burst ends when the target clears) gives it a
+  # proportional duty by itself, up to continuous.
+  wtwLift = 0.6;
+  # Below that the target can never clear, and a plain loop would run the
+  # heater until morning for a lift that falls short anyway. So each burst is
+  # capped at wtwMaxOn minutes and followed by a cooldown that grows with the
+  # part of the deficit the heater cannot cover: wtwCooldownPerDeg minutes
+  # per °C of (wtwOnBelow - wtwLift - inlet). At 0 °C that is 3.6 min off per
+  # 2 on (36 %, ≈180 W); at -1 °C 7.6 min (21 %). The burst must outlast the
+  # ~1 min the NTC needs to see the heater, or the feedback never gets to
+  # end one; 2 min keeps a margin, 1 would not.
+  wtwMaxOn = 2;
+  wtwCooldownPerDeg = 4;
+  # Colder than this the heater cannot keep the Itho out of frost protection
+  # no matter what, so it is not worth running at all.
+  wtwOffBelow = -1.5;
+
+  wtwInlet = "sensor.itho_wtw_inlet_temperature_corrected";
 
   fireAlarmOff = {
     condition = "state";
@@ -66,6 +79,16 @@ let
           ];
           sequence = [
             {
+              # Judged before the burst, while the NTC still reads the
+              # unheated air; right after a burst it would read ~wtwLift
+              # too warm and shorten every cooldown.
+              variables.cooldown = ''
+                {% set inlet = states('${wtwInlet}') | float(${toString wtwOnBelow}) %}
+                {% set unreachable = ${toString wtwOnBelow} - ${toString wtwLift} - inlet %}
+                {{ ([0, unreachable * ${toString wtwCooldownPerDeg} * 60] | max) | int }}
+              '';
+            }
+            {
               service = "switch.turn_on";
               target.entity_id = "switch.${wtwHeater}";
             }
@@ -83,21 +106,33 @@ let
               continue_on_timeout = true;
             }
             {
-              service = "switch.turn_off";
-              target.entity_id = "switch.${wtwHeater}";
-            }
-            {
+              # Target cleared: the turn_off automation has it. Target held
+              # within reach of the line (cooldown 0): just re-arm the wait,
+              # the heater keeps running. Otherwise the capped burst is over.
               "if" = [
                 {
                   condition = "state";
                   entity_id = "binary_sensor.${wtwHeater}_target";
                   state = "on";
                 }
+                { condition = "template"; value_template = "{{ cooldown > 0 }}"; }
               ];
-              "then" = [ { delay.minutes = wtwCooldown; } ];
+              "then" = [
+                {
+                  service = "switch.turn_off";
+                  target.entity_id = "switch.${wtwHeater}";
+                }
+                { delay = "{{ cooldown }}"; }
+              ];
             }
           ];
         };
+      }
+      {
+        # Loop left because the target cleared or a fire alarm came up:
+        # either way the heater must be off.
+        service = "switch.turn_off";
+        target.entity_id = "switch.${wtwHeater}";
       }
     ];
     mode = "single";
@@ -167,34 +202,24 @@ in
             state = ''
               {% set inlet_temp_aq = states('sensor.system_wtw_air_quality_inlet_temperature') | float(5) %}
               {% set raw = states('sensor.itho_wtw_inlet_temperature_raw') | float(none) %}
-              {% set correction = states('sensor.itho_wtw_inlet_temperature_correction') | float(none) %}
-              {% set outdoor = states('sensor.outdoor_temperature') | float(none) %}
-              {# True temperature of the air entering the unit. The Itho's intake
-                 NTC is downstream of the heater but reads warm by a bias that
-                 grows in the cold (≈2.5 °C averaged over a week, ≈4.5 °C at
-                 0 °C): too much for the setpoint-shifting in
-                 itho_temperature_offset.nix to absorb, which is why the old
-                 raw-vs-setpoint rule missed the 2026-11-22 frost night by
-                 0.1 °C. So correct the raw reading with the *live* learned
-                 bias (sensor.itho_wtw_inlet_temperature_correction), which
-                 equals outdoor - raw while the heater is quiet and is held
-                 while it runs. Quiet, this is the outdoor temperature; while
-                 the heater runs it follows the heated air, which keeps the
-                 feedback loop that ends a burst. Fall back to outdoor itself
-                 if either half is missing. #}
-              {% if raw is not none and correction is not none %}
-                {% set inlet = raw + correction %}
-              {% elif outdoor is not none %}
-                {% set inlet = outdoor %}
-              {% else %}
-                {% set inlet = 5 %}
-              {% endif %}
+              {# True temperature of the air entering the unit
+                 (ventilation.nix). The Itho's intake NTC is downstream of the
+                 heater but reads warm by a bias that grows in the cold
+                 (≈2.5 °C averaged over a week, ≈4.5 °C at 0 °C): too much
+                 for the setpoint-shifting in itho_temperature_offset.nix to
+                 absorb, which is why the old raw-vs-setpoint rule missed the
+                 2026-11-22 frost night by 0.1 °C. Quiet, the corrected value
+                 is the outdoor temperature; while the heater runs it follows
+                 the heated air, which is the feedback that ends a burst. #}
+              {% set inlet = states('${wtwInlet}') | float(5) %}
               {# Safety net in the Itho's own terms: never let its frost
                  protection trip before the heater starts, whatever the bias. #}
               {% set frost_setpoint = states('sensor.itho_wtw_setting_frost_temperature') | float(3.5) %}
               {% set itho_near_frost = raw is not none and raw < frost_setpoint + 0.5 %}
               {% set not_overheating = inlet_temp_aq < 41 %}
-              {% if (inlet < ${toString wtwOnBelow} or itho_near_frost) and not_overheating %}
+              {# Below wtwOffBelow the heater cannot make a difference. #}
+              {% set worth_it = inlet >= ${toString wtwOffBelow} %}
+              {% if (inlet < ${toString wtwOnBelow} or itho_near_frost) and worth_it and not_overheating %}
                 true
               {% else %}
                 false
