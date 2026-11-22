@@ -35,7 +35,7 @@ let
   # Every problem binary_sensor across all servers (host, disks, btrfs), plus
   # blocky (services/blocky.nix publishes the same problem/problems shape under
   # system/network/blocky), wireguard2mqtt (same shape under
-  # system/network/wireguard) and latency2mqtt (system/network/latency).
+  # system/network/wireguard) and network2mqtt (system/network/latency).
   # Matched as an explicit alternation rather than a
   # bare "system_network_" prefix: the aggregate below is itself
   # binary_sensor.system_network_servers_problem, and a looser regex would make

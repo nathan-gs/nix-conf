@@ -754,7 +754,7 @@ views:
             entity: sensor.system_network_system_network_router_orange_wifi_5_ghz
             name: 5 GHz
 
-      # Ping probe (services/latency2mqtt.nix): how the connection *feels*, next
+      # Ping probe (services/network2mqtt.nix): how the connection *feels*, next
       # to the modem column that says how the line *looks*. Targets come from
       # the module's own list in computers/nhtpc.nix and are discovered here by
       # entity-id shape, so adding one needs no edit. Deliberately third, ahead

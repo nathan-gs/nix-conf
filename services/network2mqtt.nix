@@ -1,5 +1,9 @@
-# latency2mqtt — a few pings a minute to fixed targets, into Home Assistant over
-# MQTT. Added to watch a flaky cable node: the modem's DOCSIS counters say how
+# network2mqtt — network-path measurements into Home Assistant over MQTT. Today
+# that is one thing: a few pings a minute to fixed targets, under
+# system/network/latency. The name is general because more may join it (each
+# area under its own system/network/<area> topic and ACL line).
+#
+# Added to watch a flaky cable node: the modem's DOCSIS counters say how
 # the line looks, this says how it *feels*, and the two together tell a bad
 # node apart from a bad modem or a bad upstream.
 #
@@ -15,12 +19,12 @@
 # intermittent fault.
 { config, pkgs, lib, ... }:
 let
-  cfg = config.latency2mqtt;
+  cfg = config.network2mqtt;
 
-  script = ../ext/latency2mqtt.sh;
+  script = ../ext/network2mqtt.sh;
 
   # name<TAB>host<TAB>alert
-  targetsFile = pkgs.writeText "latency2mqtt-targets" (
+  targetsFile = pkgs.writeText "network2mqtt-targets" (
     lib.concatMapStrings
       (t: "${t.name}\t${t.host}\t${if t.alert then "1" else "0"}\n")
       cfg.targets
@@ -44,7 +48,7 @@ let
   };
 
   # entity_id comes from default_entity_id, which HA honours only when the
-  # entity is created — renaming a target or a key means latency2mqtt-purge
+  # entity is created — renaming a target or a key means network2mqtt-purge
   # then -discovery, not just a switch.
   mkEntity =
     { component ? "sensor"
@@ -151,24 +155,24 @@ let
       })
     ];
 
-  discoveryFile = pkgs.writeText "latency2mqtt-discovery.json"
+  discoveryFile = pkgs.writeText "network2mqtt-discovery.json"
     (builtins.toJSON (hubEntities ++ lib.concatMap targetEntities cfg.targets));
 
   mkUnit = { description, mode, quiet ? false }: {
     inherit description;
     path = [ pkgs.bash pkgs.coreutils pkgs.gnused pkgs.jq pkgs.mosquitto pkgs.iputils ];
     environment = {
-      LT_TOPIC = cfg.topic;
-      LT_BROKER = cfg.broker;
-      LT_PORT = toString cfg.port;
-      LT_MQTT_USER = cfg.user;
-      LT_MQTT_PASS = cfg.password;
-      LT_TARGETS_FILE = "${targetsFile}";
-      LT_DISCOVERY_FILE = "${discoveryFile}";
-      LT_COUNT = toString cfg.count;
-      LT_PING_INTERVAL = cfg.pingInterval;
-      LT_LOSS_PROBLEM_PCT = toString cfg.lossProblemPct;
-      LT_RTT_PROBLEM_MS = toString cfg.rttProblemMs;
+      N2M_TOPIC = cfg.topic;
+      N2M_BROKER = cfg.broker;
+      N2M_PORT = toString cfg.port;
+      N2M_MQTT_USER = cfg.user;
+      N2M_MQTT_PASS = cfg.password;
+      N2M_TARGETS_FILE = "${targetsFile}";
+      N2M_DISCOVERY_FILE = "${discoveryFile}";
+      N2M_COUNT = toString cfg.count;
+      N2M_PING_INTERVAL = cfg.pingInterval;
+      N2M_LOSS_PROBLEM_PCT = toString cfg.lossProblemPct;
+      N2M_RTT_PROBLEM_MS = toString cfg.rttProblemMs;
     };
     serviceConfig = {
       Type = "oneshot";
@@ -201,7 +205,7 @@ let
   };
 in
 {
-  options.latency2mqtt = with lib; {
+  options.network2mqtt = with lib; {
     enable = mkEnableOption "publishing ping latency and loss to MQTT for Home Assistant";
 
     targets = mkOption {
@@ -238,7 +242,7 @@ in
 
     broker = mkOption { type = types.str; default = "localhost"; };
     port = mkOption { type = types.port; default = 1883; };
-    user = mkOption { type = types.str; default = "latency2mqtt"; };
+    user = mkOption { type = types.str; default = "network2mqtt"; };
     password = mkOption {
       type = types.str;
       description = "Broker password; set from config.secrets.mqtt.users.";
@@ -246,8 +250,15 @@ in
 
     count = mkOption {
       type = types.int;
-      default = 5;
-      description = "Pings per target per run.";
+      default = 10;
+      description = ''
+        Pings per target per run. Ten rather than five so a single lost packet
+        is 10% — visible on the loss graph, but under the problem threshold.
+        No sample is skipped: the "first ping is slow" effect comes from ARP or
+        route-cache warmup, and this host talks to the modem constantly, so
+        there is nothing cold to warm; dropping a sample would only hide the
+        intermittent loss this exists to catch.
+      '';
     };
 
     pingInterval = mkOption {
@@ -259,7 +270,7 @@ in
     lossProblemPct = mkOption {
       type = types.int;
       default = 20;
-      description = "Loss in one run at or above which an alerting target is a problem. With 5 pings, 20% is one lost packet.";
+      description = "Loss in one run at or above which an alerting target is a problem. With 10 pings, 20% is two lost packets.";
     };
 
     rttProblemMs = mkOption {
@@ -282,9 +293,9 @@ in
   };
 
   config = lib.mkIf cfg.enable {
-    systemd.services.latency2mqtt = lib.recursiveUpdate
+    systemd.services.network2mqtt = lib.recursiveUpdate
       (mkUnit {
-        description = "latency2mqtt: ping probe to MQTT";
+        description = "network2mqtt: ping probe to MQTT";
         mode = "probe";
         quiet = true;
       })
@@ -292,8 +303,8 @@ in
         after = [ "network-online.target" "mosquitto.service" ];
       };
 
-    systemd.timers.latency2mqtt = {
-      description = "latency2mqtt: ping probe timer";
+    systemd.timers.network2mqtt = {
+      description = "network2mqtt: ping probe timer";
       wantedBy = [ "timers.target" ];
       timerConfig = {
         OnBootSec = "2min";
@@ -303,9 +314,9 @@ in
       };
     };
 
-    systemd.services.latency2mqtt-discovery = lib.recursiveUpdate
+    systemd.services.network2mqtt-discovery = lib.recursiveUpdate
       (mkUnit {
-        description = "latency2mqtt: publish Home Assistant MQTT discovery";
+        description = "network2mqtt: publish Home Assistant MQTT discovery";
         mode = "discovery";
       })
       {
@@ -321,8 +332,8 @@ in
     # Manual, never timed. Needed after renaming a target or changing a key,
     # and after removing a target whose retained config would otherwise keep
     # its entities alive forever.
-    systemd.services.latency2mqtt-purge = mkUnit {
-      description = "latency2mqtt: purge Home Assistant MQTT discovery";
+    systemd.services.network2mqtt-purge = mkUnit {
+      description = "network2mqtt: purge Home Assistant MQTT discovery";
       mode = "purge";
     };
   };

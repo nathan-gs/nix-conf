@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 #
-# latency2mqtt — a few pings a minute to a handful of fixed targets, published
-# to Home Assistant over MQTT. Called by services/latency2mqtt.nix; same shape
+# network2mqtt — network-path measurements for Home Assistant over MQTT; today a
+# few pings a minute to a handful of fixed targets (topic system/network/latency).
+# Called by services/network2mqtt.nix; same shape
 # as wireguard2mqtt.sh and blocky-stats2mqtt.sh: the host judges itself
 # (`problems` is computed here) and entities register through retained MQTT
 # discovery generated in Nix.
@@ -19,25 +20,25 @@ set -euo pipefail
 
 MODE="${1:-probe}"
 
-TOPIC="${LT_TOPIC:?LT_TOPIC is required}"
-BROKER="${LT_BROKER:-localhost}"
-PORT="${LT_PORT:-1883}"
-MQTT_USER="${LT_MQTT_USER:-}"
-MQTT_PASS="${LT_MQTT_PASS:-}"
+TOPIC="${N2M_TOPIC:?N2M_TOPIC is required}"
+BROKER="${N2M_BROKER:-localhost}"
+PORT="${N2M_PORT:-1883}"
+MQTT_USER="${N2M_MQTT_USER:-}"
+MQTT_PASS="${N2M_MQTT_PASS:-}"
 # name<TAB>host<TAB>alert(0|1), generated in Nix from the module's target list.
-TARGETS_FILE="${LT_TARGETS_FILE:?LT_TARGETS_FILE is required}"
-COUNT="${LT_COUNT:-5}"
-INTERVAL="${LT_PING_INTERVAL:-0.2}"
+TARGETS_FILE="${N2M_TARGETS_FILE:?N2M_TARGETS_FILE is required}"
+COUNT="${N2M_COUNT:-10}"
+INTERVAL="${N2M_PING_INTERVAL:-0.2}"
 # A target counts as a problem (if it is allowed to alert) when this run's loss
 # or average RTT crosses these.
-LOSS_PROBLEM_PCT="${LT_LOSS_PROBLEM_PCT:-20}"
-RTT_PROBLEM_MS="${LT_RTT_PROBLEM_MS:-100}"
+LOSS_PROBLEM_PCT="${N2M_LOSS_PROBLEM_PCT:-20}"
+RTT_PROBLEM_MS="${N2M_RTT_PROBLEM_MS:-100}"
 
 PUB_FAILURES=0
 
 pub() {
   local topic="$1" payload="$2"
-  if [[ "${LT_DRY_RUN:-0}" == "1" ]]; then
+  if [[ "${N2M_DRY_RUN:-0}" == "1" ]]; then
     printf '%s %s\n' "$topic" "$payload"
     return
   fi
@@ -66,14 +67,14 @@ publish_from_file() {
 
 case "$MODE" in
   discovery)
-    file="${LT_DISCOVERY_FILE:?LT_DISCOVERY_FILE is required for discovery mode}"
+    file="${N2M_DISCOVERY_FILE:?N2M_DISCOVERY_FILE is required for discovery mode}"
     echo "published $(publish_from_file "$file" 0) discovery configs" >&2
     ;;
 
   purge)
-    file="${LT_DISCOVERY_FILE:?LT_DISCOVERY_FILE is required for purge mode}"
+    file="${N2M_DISCOVERY_FILE:?N2M_DISCOVERY_FILE is required for purge mode}"
     echo "purged $(publish_from_file "$file" 1) discovery configs" >&2
-    echo "now run: systemctl start latency2mqtt-discovery" >&2
+    echo "now run: systemctl start network2mqtt-discovery" >&2
     ;;
 
   probe)
