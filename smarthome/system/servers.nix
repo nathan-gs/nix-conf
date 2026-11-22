@@ -34,8 +34,9 @@ let
 
   # Every problem binary_sensor across all servers (host, disks, btrfs), plus
   # blocky (services/blocky.nix publishes the same problem/problems shape under
-  # system/network/blocky) and wireguard2mqtt (same shape under
-  # system/network/wireguard). Matched as an explicit alternation rather than a
+  # system/network/blocky), wireguard2mqtt (same shape under
+  # system/network/wireguard) and latency2mqtt (system/network/latency).
+  # Matched as an explicit alternation rather than a
   # bare "system_network_" prefix: the aggregate below is itself
   # binary_sensor.system_network_servers_problem, and a looser regex would make
   # it match — and then count — its own state. The per-peer WireGuard sensors
@@ -43,7 +44,7 @@ let
   # is reported on the dashboard without ever reaching this list.
   problemEntities = ''
     {% set problems = states.binary_sensor
-         | selectattr('entity_id','search','^binary_sensor\\.system_network_(server_|blocky_|wireguard_)')
+         | selectattr('entity_id','search','^binary_sensor\\.system_network_(server_|blocky_|wireguard_|latency_)')
          | selectattr('attributes.device_class','defined')
          | selectattr('attributes.device_class','eq','problem')
          | list %}

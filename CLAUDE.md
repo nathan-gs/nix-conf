@@ -261,6 +261,28 @@ to just that. The first field of `wg show <iface> dump`'s first line is the inte
 key**; the script reads that line only for the listen port, and no key material of any kind — private,
 public or preshared — is ever published.
 
+`services/latency2mqtt.nix` (`nhtpc` only) pings a few fixed targets every minute and publishes
+RTT and loss under `system/network/latency`, one record per target at
+`system/network/latency/target/<name>`. It exists to watch a flaky cable node: the modem's DOCSIS
+counters say how the line *looks*, this says how it *feels*. Targets are declared in
+`computers/nhtpc.nix` (1.1.1.1, 8.8.8.8, the nearest ISP hop that answers ICMP, and `nnas.wg`
+which rides the same uplink inside WireGuard); the dashboard discovers them by entity-id shape, so
+adding one needs no other change. Three entities per target (reachable, `rtt`, `loss`); min/max/
+jitter are attributes of the connectivity sensor. `loss` is never null so it survives an outage on
+a graph; `rtt` is null while nothing answers. Only targets with `alert = true` can raise a problem
+(the ISP hop does not — carrier routers deprioritise ICMP), judged per run against
+`lossProblemPct` / `rttProblemMs`, and routed into the same "Server health" notification, which
+needs 30 minutes of sustained problem. HA's own `ping` integration was passed over: it is a UI-only
+config entry, exposes latency only as an attribute, and probes once per 5 minutes with no loss
+figure. The frequent timer runs at `LogLevelMax=warning` with `SyslogLevel=warning`, so systemd's
+per-run Started/Finished lines are dropped while the script's own stderr still reaches the journal.
+Same discovery/purge pair:
+
+```sh
+sudo systemctl start latency2mqtt-purge      # drop the HA entities
+sudo systemctl start latency2mqtt-discovery  # recreate them
+```
+
 `services/hw-health-report.nix` (monthly email, `nhtpc` only) is intentionally still in place:
 HA runs on nhtpc, so if nhtpc is down there is no one to alert. Keep a mail path for that case.
 

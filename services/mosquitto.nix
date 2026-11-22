@@ -67,6 +67,11 @@
               acl = ["readwrite system/network/wireguard/#" "readwrite homeassistant/#" ];
               password = config.secrets.mqtt.users.wireguard2mqtt.password;
             };
+            # latency2mqtt on nhtpc: ping RTT/loss to a few fixed targets.
+            latency2mqtt = {
+              acl = ["readwrite system/network/latency/#" "readwrite homeassistant/#" ];
+              password = config.secrets.mqtt.users.latency2mqtt.password;
+            };
         };
         
         port = 1883;

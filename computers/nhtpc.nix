@@ -48,6 +48,7 @@
       ../services/media-rsync.nix
       ../services/wireguard.nix
       ../services/wireguard2mqtt.nix
+      ../services/latency2mqtt.nix
       ../services/journal-remote.nix
     ];
 
@@ -65,6 +66,23 @@
     enable = true;
     password = config.secrets.mqtt.users.wireguard2mqtt.password;
     alwaysOnPeers = [ "nnas" ];
+  };
+
+  # Ping probe for the cable connection. The ISP hop is the nearest router past
+  # the modem that answers ICMP (the CMTS one hop before it is silent); it is
+  # there to tell "the node is bad" from "the internet is bad", and does not
+  # alert because carrier routers deprioritise ICMP. nnas.wg rides over the
+  # same uplink inside WireGuard, so a problem that shows on every target but
+  # not there points at DNS or routing rather than the line.
+  latency2mqtt = {
+    enable = true;
+    password = config.secrets.mqtt.users.latency2mqtt.password;
+    targets = [
+      { name = "cloudflare"; host = "1.1.1.1"; }
+      { name = "google"; host = "8.8.8.8"; }
+      { name = "isp"; host = "212.65.36.179"; alert = false; }
+      { name = "nnas"; host = "nnas.wg"; }
+    ];
   };
 
   # Leader: sole `nix flake update` + commit; then push the repos to nnas, which
