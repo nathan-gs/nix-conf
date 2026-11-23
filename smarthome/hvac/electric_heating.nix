@@ -14,6 +14,15 @@ let
   # into the car charger's capacity-peak headroom.
   frostHeaterMargin = 1.0;
 
+  # The pre-heater only runs while it is this cold outside. The raw line
+  # above drifts up in real terms when it is milder, because the NTC's bias
+  # shrinks as it warms: on 2026-11-23 the frost setting was 4.5 after a
+  # -2.6 °C night, the Itho read 5.9 at 2.6 °C outside, and the heater kept
+  # cycling at a third on-time with 1-2 °C outside, where frost is impossible.
+  # The outdoor sensor is not heated by the pre-heater, so this guard needs
+  # no bias handling.
+  frostHeaterOutdoorBelow = 1.0;
+
   automateTurnOn = v:
     {
       id = "${v}_turn_on";
@@ -87,7 +96,10 @@ in
               {% set inlet_temp_wtw = states('sensor.itho_wtw_inlet_temperature_raw') | float(5) %}
               {% set frost_setpoint = states('sensor.itho_wtw_setting_frost_temperature') | float(3.5) %}
               {% set not_overheating = inlet_temp_aq < 41 %}
-              {% if inlet_temp_wtw < frost_setpoint + ${toString frostHeaterMargin} and not_overheating %}
+              {# A missing outdoor reading allows the heater: frost protection
+                 must not depend on one sensor being up. #}
+              {% set cold_outside = states('sensor.outdoor_temperature') | float(0) < ${toString frostHeaterOutdoorBelow} %}
+              {% if inlet_temp_wtw < frost_setpoint + ${toString frostHeaterMargin} and cold_outside and not_overheating %}
                 true
               {% else %}
                 false
