@@ -220,14 +220,29 @@
               {% set allowed_kw = [allowed_kw, target_kw - house_kw + (0.9 if battery_phase else 0.5)] | min %}
               {% set a = (allowed_kw * 1000 / 230) | round(0, 'floor') | int %}
               {% if a >= 8 %}
-                {{ a }}
+                {% set out = a %}
               {% elif banked + (house_kw + a8_kw) * left / 900 <= peak_kw %}
-                {{ 8 }}
+                {% set out = 8 %}
               {% elif banked + (house_kw + a6_kw) * left / 900 <= peak_kw %}
-                {{ 6 }}
+                {% set out = 6 %}
               {% else %}
-                {{ 0 }}
+                {% set out = 0 %}
               {% endif %}
+              {# Don't let a measurement race pause the car. house_kw = grid - car mixes two sensors
+                 that move at different times: when the car steps its current, car_charger_power
+                 follows at once but the DSMR reading lags up to ~10s, so for that moment house_kw
+                 is off by the whole step and even 6A looks like a breach; the quarter rollover
+                 does the same for a few seconds. capacity_pause has no delay_on, so one such
+                 sample stopped the car (2026-11-23/24: all 20 overnight stops; 70 of 92 pauses
+                 14-24 Nov recovered within 20s). So a 0 inside those two windows keeps the
+                 previous value; a real overload still pauses once the window has passed (≤20s at
+                 ≤8A adds ≤0.04 kW to that quarter), and every 0 outside them pauses at once.
+                 See docs/ev-battery-peak-coordination.md. #}
+              {% set since_step = (now() - states.number.system_car_charger_charging_current.last_changed).total_seconds()
+                   if states.number.system_car_charger_charging_current is not none else 999 %}
+              {% set racing = since_step < 20 or left > 880 %}
+              {% set previous = this.state | int(0) if this is defined and this.state is not none else 0 %}
+              {{ previous if (out == 0 and racing and previous > 0) else out }}
             '';
           }
           {
