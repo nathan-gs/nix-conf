@@ -74,9 +74,45 @@
     };
 
 
+    # 3-minute time-weighted mean of solar_surplus, which target_current sizes the solar charge
+    # current from. Instantaneous surplus jumps for ~10s after every current step (the car's
+    # power moves at once, the DSMR reading lags), which would bounce the target between steps;
+    # in steady state the car's own draw cancels out of it, so the mean is stable at any current.
+    sensor = [
+      {
+        platform = "statistics";
+        name = "system/car_charger/solar_surplus_mean_3m";
+        unique_id = "system_car_charger_solar_surplus_mean_3m";
+        entity_id = "sensor.system_car_charger_solar_surplus";
+        state_characteristic = "average_step";
+        max_age.minutes = 3;
+        sampling_size = 200;
+        keep_last_sample = true;
+      }
+    ];
+
     template = [
       {
         sensor = [
+          {
+            # Power (W) the house leaves for the car: what the car could draw with the grid at 0.
+            # car + export - import - battery (battery + is discharging): a discharging house
+            # battery never counts, a charging one does, since the hybrid inverter gives up
+            # battery charge before it imports. Same formula as solar_charge_eligible.
+            name = "system/car_charger/solar_surplus";
+            unique_id = "system_car_charger_solar_surplus";
+            unit_of_measurement = "W";
+            device_class = "power";
+            state_class = "measurement";
+            icon = "mdi:solar-power";
+            state = ''
+              {% set import_w = states('sensor.electricity_grid_consumed_power') | float(0) %}
+              {% set export_w = states('sensor.electricity_grid_returned_power') | float(0) %}
+              {% set battery_w = states('sensor.electricity_battery_power') | float(0) %}
+              {% set car_w = states('sensor.car_charger_power') | float(0) %}
+              {{ (car_w + export_w - import_w - battery_w) | round(0) }}
+            '';
+          }
           {
             # SoC the charge gates actually read. Source is car/audi-a6/battery
             # (smarthome/car/audi-a6.nix), which picks the fresher of Audi Connect
@@ -263,15 +299,21 @@
               {% set cap = states('sensor.system_car_charger_current_cap') | int(13) %}
               {% set target_a = states('sensor.system_car_charger_capacity_headroom_current') | int(6) %}
               {% if is_state('binary_sensor.system_car_charger_solar_boost', 'on') and not boost %}
-                {% set solar = states('sensor.electricity_solar_power_mean_15m') | float(0) %}
-                {# auto + battery reserves 500W for the home battery and caps at 8A; every other
+                {# Size to the surplus the house leaves for the car (solar_surplus_mean_3m, the same
+                   car + export - import - battery that solar_charge_eligible judges), rounded
+                   down. It used to be round(gross PV / 230): the house's own load was never
+                   subtracted and it rounded up, so on 2026-11-24 (WTW heater on, 2.0-2.2 kW PV)
+                   the car ran 8-10A and imported 0.6-1 kW, ~37% of its charge from the grid at
+                   peak rate. Still clamped by the capacity headroom.
+                   auto + battery reserves 500W for the home battery and caps at 8A; every other
                    mode caps at 16A and, when the battery's comfortably charged (50-80%) with
                    plenty of solar still to come today, gets a floor bump to 13A regardless of the
-                   raw solar reading. #}
+                   surplus. #}
+                {% set surplus = states('sensor.system_car_charger_solar_surplus_mean_3m') | float(0) %}
                 {% set reserve_w = 500 if battery_mode else 0 %}
                 {% set solar_cap = 8 if battery_mode else 16 %}
-                {% set solar_a = [0, ((solar - reserve_w) / 230) | round(0) | int] | max %}
-                {% set target_a = min(solar_cap, solar_a) %}
+                {% set solar_a = [0, ((surplus - reserve_w) / 230) | round(0, 'floor') | int] | max %}
+                {% set target_a = min(target_a, solar_cap, solar_a) %}
                 {% set battery = states('sensor.system_house_pv_battery_soc') | int(0) %}
                 {% set remaining_energy = states('sensor.energy_production_today_remaining') | float(0) %}
                 {% if not battery_mode and battery > 50 and battery <= 80 and remaining_energy > 5 %}
