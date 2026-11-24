@@ -31,8 +31,16 @@ let
 
   # Outdoor temperature below which the offset counts towards the frost
   # setpoint. The correction sensor (ventilation.nix) only learns above
-  # 0.5 °C, so in practice this is the 0.5..3 °C band, just above frost.
-  coldBelow = 3;
+  # 0.5 °C, to keep the pre-heater's warmth out of it, so this is the
+  # 0.5..1.5 °C band, just above frost and next to the heater's 1.0 °C
+  # outdoor guard (electric_heating.nix). It has to be this narrow: the
+  # offset changes ~1 °C per °C outside. Measured 2026-11-22..24, the NTC
+  # read 2.9 °C warm at 1.5..3 °C outside, 4.3 at 0.5..1.5 and 5.0 at -1.
+  # A 3 °C band let a mild afternoon drag the offset from -4.87 to -3.57,
+  # and the frost setting to 3.0, so the heater only started at -1 °C real.
+  coldBelow = 1.5;
+  # What the 0.5..1.5 band measured, for a fresh install with no history.
+  coldSeed = -4.3;
 
   # Itho setting index -> the true temperature it should trigger at.
   setpoints = [
@@ -45,7 +53,7 @@ let
       # defence and the Itho's slowdown only a backstop for nights the
       # heater cannot cover. -0.5 is what the factory 3.5 °C setting really
       # meant with the NTC's ~4 °C cold bias. The pre-heater starts at a
-      # true ~0.5 °C, frostHeaterMargin in electric_heating.nix above this,
+      # true ≤ 0.5 °C on the inlet air-quality sensor (electric_heating.nix),
       # and, running, lifts the air several °C (500 W at ~175 m³/h is ~8 °C),
       # so the Itho should only need to slow on a hard frost.
       # Keep the two in step when changing either.
@@ -85,7 +93,10 @@ in
       {
         # Mean over samples, not time: the cold-hours input below holds its
         # value outside the cold band, and a held value adds no samples, so
-        # only offsets actually measured below coldBelow count.
+        # only offsets actually measured in the band count. The statistics
+        # are rebuilt from the input's recorder history on every start, so
+        # samples from a wrong band only leave by ageing out (30 days) or by
+        # recorder.purge_entities on the input sensor before a restart.
         platform = "statistics";
         name = "itho_wtw_inlet_temperature_offset_cold";
         unique_id = "itho_wtw_inlet_temperature_offset_cold";
@@ -105,12 +116,21 @@ in
             {% set c = states('sensor.itho_wtw_inlet_temperature_correction') | float(none) %}
             {% set outdoor = states('sensor.outdoor_temperature') | float(none) %}
             {% set prev = states('sensor.itho_wtw_inlet_temperature_correction_cold') | float(none) %}
-            {% if c is not none and outdoor is not none and outdoor < ${toString coldBelow} %}
+            {# After a restart prev is unknown: hold the learned mean instead,
+               so a restart adds no new information to it; coldSeed only on a
+               fresh install. #}
+            {% set learned = states('sensor.itho_wtw_inlet_temperature_offset_cold') | float(none) %}
+            {# Below 0.5 the correction is held, possibly at a value learned
+               somewhere milder: taking it would add a sample from outside
+               the band. #}
+            {% if c is not none and outdoor is not none and 0.5 <= outdoor < ${toString coldBelow} %}
               {{ c }}
             {% elif prev is not none %}
               {{ prev }}
+            {% elif learned is not none %}
+              {{ learned }}
             {% else %}
-              {{ none }}
+              {{ ${toString coldSeed} }}
             {% endif %}
           '')
         ];
