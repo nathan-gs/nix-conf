@@ -243,3 +243,24 @@ needs an inverter mode change never tested on this RHI.
 overlapping, no solar (worst case): with an empty battery the house alone sets ~4.2 kW in every
 design — only load control (oven, dryer) could stop that. This is night-only; weekend daytime is
 the regular cycle and was not simulated with solar.
+
+## Measurement race: hold a 0 for 20 s after a current step (2026-11-24)
+
+`house_kw = grid - car` mixes two sensors that move at different times. When the car steps its
+current, `sensor.car_charger_power` follows within a second but the DSMR grid reading lags up to
+~10 s, so for that moment `house_kw` is off by the whole step (0.46 kW for 10 -> 8 A) and even 6 A
+looks like a breach. The quarter rollover does the same for a few seconds. `capacity_pause` has no
+`delay_on`, so one such sample stopped the car, and each stop costs the 2-minute `delay_off` plus a
+restart handshake.
+
+Night of 2026-11-23 (-3.7 C, WTW pre-heater cycling at 0.53 kW): all 20 overnight stops were this
+race — 14 in the same second as a current step-down, 6 within 1-6 s of a quarter start — and on
+the 21st restart the car failed the handshake (`fault_unplugged`), leaving it uncharged until
+replugged. 14-24 Nov: of 92 pauses, headroom recovered within 20 s for 70 (10 s: 42, 30 s: 75);
+the 17 that lasted >= 30 s were real loads (dryer 7, dishwasher 2, washer 2, battery grid-charge 6).
+
+Fix (`capacity_headroom_current`): a computed 0 within 20 s of the last
+`number.system_car_charger_charging_current` change, or in the first 20 s of a quarter, keeps the
+previous value. A real overload still pauses once the window has passed; at <= 8 A that is at most
+~0.04 kW extra on that quarter's average. A 0 outside those windows pauses at once, as before.
+A blanket `delay_on` was rejected because it would delay every real breach too.
