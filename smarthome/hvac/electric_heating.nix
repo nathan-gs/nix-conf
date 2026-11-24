@@ -3,6 +3,21 @@
 let
   autoWantedHeader = import ./temperature_sets.nix;
 
+  # The WTW pre-heater is driven by the inlet air-quality sensor (an IKEA
+  # VINDSTYRKA in the duct directly after the heater). It reads the true
+  # temperature without the Itho NTC's bias, which grows in the cold
+  # (2.9 °C at 2 °C outside, 5.0 at -1 °C) and made any raw-reading line
+  # drift. Being right after the heater it is also the feedback that ends a
+  # burst. It reports whole degrees about every 3 minutes, hence a degree of
+  # hysteresis: on at or below wtwOnAtOrBelow, off at or above
+  # wtwOffAtOrAbove, unchanged in between. On at 0 starts the heater at a
+  # true ≤ 0.5 °C, before the Itho's frost protection at a true -0.5 °C
+  # (itho_temperature_offset.nix).
+  wtwOnAtOrBelow = 0;
+  wtwOffAtOrAbove = 2;
+
+  # Fallback only, while the inlet sensor is unavailable (z2m expires it
+  # after an hour of silence): the old rule on the Itho's own reading.
   # How far above the Itho's frost setpoint (its own raw reading) the WTW
   # pre-heater starts. Both are on the same biased NTC, so this gap does not
   # depend on the bias. The setpoint sits at a true -0.5 °C
@@ -85,24 +100,29 @@ in
             name = "system/wtw/metering_plug/verwarming_target";
             unique_id = "system_wtw_metering_plug_verwarming_target";
             state = ''
-              {% set inlet_temp_aq = states('sensor.system_wtw_air_quality_inlet_temperature') | float(5) %}
-              {# Compared in the Itho's own (biased) reading against its own
-                 frost setpoint, so the NTC's offset cancels out: the heater
-                 starts frostHeaterMargin before the Itho's frost protection
-                 would. That setpoint is kept at a true -0.5 °C by
-                 itho_temperature_offset.nix. This NTC is downstream of the
-                 heater, which keeps it a feedback loop on the air actually
-                 entering the unit. #}
-              {% set inlet_temp_wtw = states('sensor.itho_wtw_inlet_temperature_raw') | float(5) %}
-              {% set frost_setpoint = states('sensor.itho_wtw_setting_frost_temperature') | float(3.5) %}
-              {% set not_overheating = inlet_temp_aq < 41 %}
-              {# A missing outdoor reading allows the heater: frost protection
-                 must not depend on one sensor being up. #}
-              {% set cold_outside = states('sensor.outdoor_temperature') | float(0) < ${toString frostHeaterOutdoorBelow} %}
-              {% if inlet_temp_wtw < frost_setpoint + ${toString frostHeaterMargin} and cold_outside and not_overheating %}
-                true
+              {% set inlet = states('sensor.system_wtw_air_quality_inlet_temperature') | float(none) %}
+              {% if inlet is not none %}
+                {# True temperature right after the heater, with hysteresis
+                   (see wtwOnAtOrBelow). Also the overheating guard. #}
+                {% if inlet >= 41 %}
+                  false
+                {% elif inlet <= ${toString wtwOnAtOrBelow} %}
+                  true
+                {% elif inlet >= ${toString wtwOffAtOrAbove} %}
+                  false
+                {% else %}
+                  {{ is_state(this.entity_id, 'on') }}
+                {% endif %}
               {% else %}
-                false
+                {# Inlet sensor down: compare in the Itho's own (biased)
+                   reading against its own frost setpoint, so the NTC's
+                   offset cancels out, and only while it is cold outside. A
+                   missing outdoor reading allows the heater: frost
+                   protection must not depend on one sensor being up. #}
+                {% set inlet_temp_wtw = states('sensor.itho_wtw_inlet_temperature_raw') | float(5) %}
+                {% set frost_setpoint = states('sensor.itho_wtw_setting_frost_temperature') | float(3.5) %}
+                {% set cold_outside = states('sensor.outdoor_temperature') | float(0) < ${toString frostHeaterOutdoorBelow} %}
+                {{ inlet_temp_wtw < frost_setpoint + ${toString frostHeaterMargin} and cold_outside }}
               {% endif %}
             '';
             device_class = "heat";
