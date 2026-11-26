@@ -243,7 +243,14 @@
                  and the mismatch made the simulated car oscillate down to 6A on every step. #}
               {% set grid_kw = states('sensor.electricity_grid_consumed_power') | float(0) / 1000 %}
               {% set car_kw = states('sensor.car_charger_power') | int(0) / 1000 %}
-              {% set house_kw = [0, grid_kw - car_kw] | max %}
+              {# Not floored at 0: negative means solar and/or the house battery already cover that
+                 much of the car, so the grid has room for more. Floored, the step-limit below became
+                 a fixed ceiling of (target + 0.5) / 230 = 12A (→ the 10A step) every daytime quarter
+                 at the 2.5 kW floor, even with grid import at 0 — 'solar+grid boost' (13A) sat at
+                 10A on 2026-11-26 while the battery fed the car at 82%. The battery still stops
+                 at its own floor; then grid import rises, house_kw turns positive and this
+                 throttles as before (docs/ev-battery-peak-coordination.md). #}
+              {% set house_kw = grid_kw - car_kw %}
               {% set a8_kw = 8 * 230 / 1000 %}
               {% set a6_kw = 6 * 230 / 1000 %}
               {% set h = [left, 120] | min %}
