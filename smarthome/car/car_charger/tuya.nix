@@ -27,9 +27,10 @@
 
     input_number = {
       # Overnight grid-charge ceiling (%). The offpeak charger fills to this SoC from the
-      # grid; solar tops up the rest during the day. Default 70; the plan_tomorrow flow
-      # drops it to 60 on a sunny day or raises it to 100 for a long drive, and resets it
-      # to 70 each evening before re-asking.
+      # grid; solar tops up the rest during the day. Default 70, or 75 when tomorrow's solar
+      # forecast is under 12 kWh; the plan_tomorrow flow drops it to 50 to stay home or
+      # raises it to 100 for a long drive, and resets it to that default each evening
+      # before re-asking.
       # No `initial` so the value restores across HA restarts (a nightly "long drive" 100%
       # survives a 3am restart mid-charge). On the very first boot it comes up at `min`, so
       # min is 50 — the lowest intended target — not something that would starve the charge.
@@ -1065,10 +1066,11 @@
           }
       )
 
-      # 21:00 — plan tomorrow's charge. Reset the grid ceiling to the 70% default, work out
-      # whether tomorrow will be sunny (conservative solar forecast + weather.sxw condition),
-      # then ask (actionable notification) how the car will be used. No answer keeps the safe
-      # 70% default. See handle_action below.
+      # 21:00 — plan tomorrow's charge. Reset the grid ceiling to the default (70%, or 75%
+      # when tomorrow's solar forecast is under 12 kWh, since solar will top up less), work
+      # out whether tomorrow will be sunny (conservative solar forecast + weather.sxw
+      # condition), then ask (actionable notification) how the car will be used. No answer
+      # keeps that default. See handle_action below.
       (
         ha.automation "system/car_charger.plan_tomorrow"
           {
@@ -1077,9 +1079,10 @@
             ];
             conditions = [ ];
             actions = [
-              # Reset to the default before (re)asking, so an unanswered night lands on 70%
-              # and yesterday's choice never lingers.
-              (ha.action.set_value "input_number.car_charge_grid_target" 70)
+              # Reset to the default before (re)asking, so an unanswered night lands on it
+              # and yesterday's choice never lingers. 75% on a dull day (< 12 kWh forecast).
+              (ha.action.set_value "input_number.car_charge_grid_target"
+                "{{ 75 if states('sensor.energy_production_tomorrow') | float(0) < 12 else 70 }}")
               # Clear morning boost so it re-evaluates fresh at 05:00 tomorrow.
               (ha.action.off "input_boolean.car_charge_morning_boost")
               # Pull tomorrow's forecast (weather.sxw supports daily forecasts).
@@ -1114,7 +1117,7 @@
                   title = "Car charge plan for tomorrow";
                   message = ''
                     Solar forecast ~{{ states('sensor.energy_production_tomorrow') | float(0) | round(0) }} kWh (min). {% if is_state('input_boolean.car_charge_sunny_tomorrow', 'on') %}☀️ Sunny.{% else %}☁️ Dull.{% endif %}
-                    "Stay home" 50% (solar tops up) · "2 days driving" 70% · "Long drive" 100%.
+                    No reply: {{ states('input_number.car_charge_grid_target') | float(70) | round(0) }}%. "Stay home" 50% (solar tops up) · "2 days driving" 70% · "Long drive" 100%.
                   '';
                   data = {
                     tag = "car_charge_plan";
