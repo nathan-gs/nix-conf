@@ -208,7 +208,14 @@ in
           {
             name = "solar/battery/charging/remaining_minutes_till_overdischargesoc";
             unique_id = "solar_battery_charging_remaining_minutes_till_overdischargesoc";
-            state = '' 
+            # Without the Solis numbers (Modbus reconnecting) max_grid_power falls to 0;
+            # go unavailable rather than render 'N/A' * 60 into round().
+            availability = ''
+              {{ states('number.system_house_pv_force_charge_power_limitation') | int(0) > 0
+                 and states('number.system_house_pv_overdischarge_soc') | is_number
+                 and states('sensor.system_house_pv_battery_soc') | is_number }}
+            '';
+            state = ''
               {% set max_grid_power = states('number.system_house_pv_force_charge_power_limitation') | int(0) %}
               {% set battery_target = states('number.system_house_pv_overdischarge_soc') | int(0) %}
               {% set battery = states('sensor.system_house_pv_battery_soc') | int(0) %}
@@ -216,8 +223,7 @@ in
               {% if to_charge > 0 %}
                 {% set percent_in_wh = (48 + 35) %}
                 {% set wh_needed = to_charge * percent_in_wh %}
-                {% set charge_time = wh_needed / max_grid_power if max_grid_power > 0 else 'N/A' %}
-                {{ (charge_time * 60) | round(0) }}
+                {{ (wh_needed / max_grid_power * 60) | round(0) }}
               {% else %}
                 0
               {% endif %}
