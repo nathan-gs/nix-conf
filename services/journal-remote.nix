@@ -20,7 +20,8 @@ in
 {
   services.journald.remote = {
     enable = true;
-    listen = "http";
+    # Plain HTTP is the only mode since 26.11 (`listen` was removed together
+    # with GnuTLS support) — which is what we want over wg0 anyway.
     settings.Remote = {
       SplitMode = "host"; # one file per source host
 
