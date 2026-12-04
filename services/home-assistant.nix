@@ -17,6 +17,16 @@
   # solis_modbus talks to the inverter over a USB-RS485 adapter (dialout-owned tty).
   users.users.hass.extraGroups = [ "dialout" ];
 
+  # Stable name for that adapter, matched on VID:PID (the only FT232R on nhtpc)
+  # instead of its serial. On 2026-12-04 it re-enumerated with its EEPROM
+  # strings gone ("USB <-> Serial", no SerialNumber), so the old
+  # /dev/serial/by-id/usb-FTDI_FT232R_USB_UART_BG03O7M9-if00-port0 path vanished
+  # and the integration lost the inverter although the RS485 link still worked.
+  # Point the solis_modbus config entry at /dev/solis-rs485.
+  services.udev.extraRules = ''
+    SUBSYSTEM=="tty", ATTRS{idVendor}=="0403", ATTRS{idProduct}=="6001", SYMLINK+="solis-rs485"
+  '';
+
   # DNS-01 so the cert also covers ha.l.nathan.gs / ha.wg.nathan.gs, which
   # only resolve on the LAN/WireGuard and can't satisfy an HTTP-01 challenge.
   security.acme.certs."ha.nathan.gs" = {

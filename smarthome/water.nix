@@ -110,7 +110,6 @@
             unique_id = "water_cost_daily_fixed";
             unit_of_measurement = "€";
             device_class = "monetary";
-            state_class = "measurement";
             icon = "mdi:calendar-today";
             state = ''
               {% set monthly = states('sensor.water_cost_monthly_fixed') | float(0) %}
@@ -153,7 +152,7 @@
             unique_id = "water_fixed_cost_total";
             unit_of_measurement = "€";
             device_class = "monetary";
-            state_class = "total_increasing";
+            state_class = "total";
             icon = "mdi:cash-clock";
             state = ''
               {% set daily = states('sensor.water_cost_daily_fixed') | float(0) %}
