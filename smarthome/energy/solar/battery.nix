@@ -232,7 +232,7 @@ in
             state = ''
               {% set power15m = states('sensor.electricity_delivery_power_15m') | float(0) %}
               {% set power15m_estimated = states('sensor.electricity_delivery_power_15m_estimated') | float(0) %}
-              {# Peak-cap floor (sensor.electricity_capacity_cap floor: 2.5 kW, 2.9 kW Nov-Feb) — never deep-discharge to shave below that. #}
+              {# Peak-cap floor (sensor.electricity_capacity_cap floor: 2.5 kW, 3.5 kW Nov-Feb) — never deep-discharge to shave below that. #}
               {% set monthly_peak = states('sensor.electricity_delivery_power_monthly_15m_max') | float(2.5) %}
               {% set floor_kw = state_attr('sensor.electricity_capacity_cap', 'floor') | float(2.5) %}
               {% set capacity_threshold = [floor_kw, monthly_peak - 0.1] | max %}
