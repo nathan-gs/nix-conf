@@ -442,7 +442,7 @@ in
             icon = "mdi:current-dc";
             state = ''
               {# Battery-side amps. 20 A × ~50 V ≈ 1 kW, not 20 A × 230 V. #}
-              {% set cap = [2.5, states('sensor.electricity_delivery_power_monthly_15m_max') | float(0)] | max %}
+              {% set cap = (states('sensor.electricity_capacity_cap') | float(2.5)) %}
               {% set import_w = states('sensor.electricity_grid_consumed_power_mean_1m') | float(states('sensor.electricity_grid_consumed_power') | float(0)) %}
               {% set batt_w = states('sensor.electricity_battery_power') | float(0) %}
               {% set batt_charge_kw = [0, -batt_w / 1000] | max %}
@@ -550,7 +550,7 @@ in
         actions = [
           (ha.action.notify
             "Battery rebalance overdue"
-            ''Last full absorb was {{ states('${daysSinceEntity}') }} days ago ({{ states('${lastRebalanceEntity}') }}). Trigger Rebalance pack: a sunny afternoon only blocks the car and waits for PV; if remaining solar cannot finish the pack (typical winter) it grid-charges at ~1 kW under the 2.5 kW peak cap.''
+            ''Last full absorb was {{ states('${daysSinceEntity}') }} days ago ({{ states('${lastRebalanceEntity}') }}). Trigger Rebalance pack: a sunny afternoon only blocks the car and waits for PV; if remaining solar cannot finish the pack (typical winter) it grid-charges at ~1 kW under the peak cap.''
           )
         ];
         mode = "single";
@@ -698,7 +698,7 @@ in
                 sequence = armGridActions ++ [
                   (ha.action.notify
                     "Battery rebalance → grid"
-                    ''Solar hasn't finished the pack after several days — switching to grid TOU {{ states('${rebalanceChargeCurrentTargetEntity}') | int(${toString rebalanceChargeCurrentA}) }} A (peak-capped under 2.5 kW) with ${toString rebalanceGridFallbackHours} h left before timeout.''
+                    ''Solar hasn't finished the pack after several days — switching to grid TOU {{ states('${rebalanceChargeCurrentTargetEntity}') | int(${toString rebalanceChargeCurrentA}) }} A (capped under the 15-min peak) with ${toString rebalanceGridFallbackHours} h left before timeout.''
                   )
                 ];
               }
