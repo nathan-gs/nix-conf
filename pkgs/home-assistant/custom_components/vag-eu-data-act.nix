@@ -3,13 +3,13 @@
 buildHomeAssistantComponent rec {
   owner = "TommiG1";
   domain = "cupra_eu_data_act";
-  version = "0.6.46";
+  version = "0.6.54";
 
   src = fetchFromGitHub {
     inherit owner;
     repo = "HA_VAG-EU-Data-Act";
     rev = "v${version}";
-    hash = "sha256-3YhRYKh6BqkweprUhfBNBpc3sLvSbvUat8EnYYakz6Y=";
+    hash = "sha256-Q9H8lLDP2ATJvvz+JZOZO4QK7XWFHOGojk5OOcPKhtY=";
   };
 
   meta = with lib; {
