@@ -232,10 +232,10 @@
                  such that the quarter's average lands on target. So it front-loads (10A) and
                  finishes on 8A; 6A only if 8A would breach the peak (the car's fixed ~250W overhead
                  makes 6A the least efficient step), 0 if even 6A would.
-                 Peak = max(2.5 kW billing floor, this month's peak). Target sits 0.1 kW under it,
+                 Peak = sensor.electricity_capacity_cap (max of 2.5 kW, 2.9 kW Nov-Feb, and this month's peak). Target sits 0.1 kW under it,
                  where the house battery starts peak-shaving (overdischargesoc_target in
                  solar/battery.nix), so the car never makes the battery cover it. #}
-              {% set peak_kw = [2.5, states('sensor.electricity_delivery_power_monthly_15m_max') | float(0)] | max %}
+              {% set peak_kw = (states('sensor.electricity_capacity_cap') | float(2.5)) %}
               {% set target_kw = peak_kw - 0.1 %}
               {% set left = (15 - now().minute % 15) * 60 - now().second %}
               {# power_15m still shows the previous quarter for ~10s after it rolls over. #}

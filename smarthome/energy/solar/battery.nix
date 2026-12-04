@@ -232,10 +232,11 @@ in
             state = ''
               {% set power15m = states('sensor.electricity_delivery_power_15m') | float(0) %}
               {% set power15m_estimated = states('sensor.electricity_delivery_power_15m_estimated') | float(0) %}
-              {# Capaciteitstarief floor is 2.5 kW — never deep-discharge to shave below that. #}
+              {# Peak-cap floor (sensor.electricity_capacity_cap floor: 2.5 kW, 2.9 kW Nov-Feb) — never deep-discharge to shave below that. #}
               {% set monthly_peak = states('sensor.electricity_delivery_power_monthly_15m_max') | float(2.5) %}
-              {% set capacity_threshold = [2.5, monthly_peak - 0.1] | max %}
-              {% set capacity_near = [2.2, monthly_peak - 0.3] | max %}
+              {% set floor_kw = state_attr('sensor.electricity_capacity_cap', 'floor') | float(2.5) %}
+              {% set capacity_threshold = [floor_kw, monthly_peak - 0.1] | max %}
+              {% set capacity_near = [floor_kw - 0.3, monthly_peak - 0.3] | max %}
               {% set overdischargesoc = states('number.system_house_pv_overdischarge_soc') | int(20) %}
               {% set battery = states('sensor.system_house_pv_battery_soc') | int(20) %}
               {% set is_car_charging = states('sensor.car_charger_power') | int(0) > 20 %}
@@ -264,7 +265,7 @@ in
                  the current steps snap down under the cap — so this second guard is never met while
                  the car is charging, and the battery never discharges to mask the car (which is what
                  drained it to 10% on 2026-07-03 ~04:00). This branch then fires only as a backstop
-                 for real peaks the car alone cannot hold (and only in the billable band ≥ 2.5 kW).
+                 for real peaks the car alone cannot hold (and only at or above the cap floor).
                  See docs/ev-battery-peak-coordination.md. #}
               {% if (power15m > capacity_near) and (power15m_estimated > capacity_threshold) %}
                 {{ overdischargesoc_min }}
@@ -299,7 +300,8 @@ in
               {% set power15m = states('sensor.electricity_delivery_power_15m') | float(2) %}
               {% set power15m_estimated = states('sensor.electricity_delivery_power_15m_estimated') | float(2) %}
               {% set monthly_peak = states('sensor.electricity_delivery_power_monthly_15m_max') | float(2.5) %}
-              {% set capacity_threshold = [2.5, monthly_peak - 0.4] | max %}
+              {% set floor_kw = state_attr('sensor.electricity_capacity_cap', 'floor') | float(2.5) %}
+              {% set capacity_threshold = [floor_kw, monthly_peak - 0.4] | max %}
               {% set capacity_safe = [2.0, monthly_peak - 1.0] | max %}
               {% set is_solar_left = ((states('sensor.energy_production_today_remaining') | float(0) > 3) and now().hour >= 5) %}
               {% set forcechargesoc = states('number.system_house_pv_force_charge_soc') | int(10) %}
@@ -340,7 +342,7 @@ in
             device_class = "battery";
             state = ''
               {% set soc = states('sensor.system_house_pv_battery_soc') | int(20) %}
-              {% set target_kw = [2.5, states('sensor.electricity_delivery_power_monthly_15m_max') | float(0)] | max - 0.1 %}
+              {% set target_kw = (states('sensor.electricity_capacity_cap') | float(2.5)) - 0.1 %}
               {% set car_kw = states('sensor.car_charger_power') | int(0) / 1000 %}
               {% set house_kw = [0, states('sensor.electricity_grid_consumed_power') | float(0) / 1000 - car_kw] | max %}
               {% set cap_kw = states('sensor.system_car_charger_current_cap') | int(13) * 230 / 1000 %}

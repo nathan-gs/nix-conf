@@ -83,9 +83,28 @@
       }
     ];
 
-    template = [  
+    template = [
       {
         sensor = [
+          {
+            # The 15-min peak (kW) we steer to: max(floor, this month's peak so far). Read by the
+            # car charger headroom, the house battery's peak-shaving, the pylontech rebalance and
+            # the peak alerts. Fluvius bills every month at >= 2.5 kW, so below that costs nothing.
+            # Nov-Feb the floor is lifted to 2.9 kW so the car charges faster off the grid; that
+            # raises those months' peaks by 0.4 kW, ~+0.13 kW on the 12-month average (~€8/year).
+            # Billing math (electricity_capacity_peak_12months, tariffs.nix) keeps the real 2.5.
+            name = "electricity_capacity_cap";
+            unique_id = "electricity_capacity_cap";
+            state = ''
+              {% set floor_kw = 2.9 if now().month in [11, 12, 1, 2] else 2.5 %}
+              {{ [floor_kw, states('sensor.electricity_delivery_power_monthly_15m_max') | float(0)] | max }}
+            '';
+            attributes.floor = "{{ 2.9 if now().month in [11, 12, 1, 2] else 2.5 }}";
+            unit_of_measurement = "kW";
+            device_class = "power";
+            state_class = "measurement";
+            icon = "mdi:transmission-tower-import";
+          }
           {
             name = "electricity_delivery_power_15m";
             unique_id = "electricity_delivery_power_15m";
@@ -175,7 +194,7 @@
             device_class = "running";
           }       
           {
-            # Capaciteitstarief floor is 2.5 kW. Do NOT use electricity_delivery_power_15m_estimated
+            # Cap = sensor.electricity_capacity_cap (floor 2.5 kW, 2.9 kW Nov-Feb). Do NOT use electricity_delivery_power_15m_estimated
             # here: that assumes current power continues, and while the car is charging hard early
             # in the quarter the projection sits on the cap — even though tuya.nix will throttle
             # (capacity_headroom_current) and land under the peak. Alerts are for loads we cannot
@@ -194,7 +213,7 @@
               {% set charger_kw = states('sensor.car_charger_power') | int(0) / 1000 %}
               {% set residual_kw = [0, current_kw - charger_kw] | max %}
               {% set projected = banked + (residual_kw * seconds_left) / 900 %}
-              {% set monthly_peak = [2.5, states('sensor.electricity_delivery_power_monthly_15m_max') | float(0)] | max %}
+              {% set monthly_peak = (states('sensor.electricity_capacity_cap') | float(2.5)) %}
               {{ (banked > 1.5) and (projected >= monthly_peak) }}
             '';
           }
@@ -213,8 +232,8 @@
               {% set charger_kw = states('sensor.car_charger_power') | int(0) / 1000 %}
               {% set residual_kw = [0, current_kw - charger_kw] | max %}
               {% set projected = banked + (residual_kw * seconds_left) / 900 %}
-              {% set monthly_peak = [2.5, states('sensor.electricity_delivery_power_monthly_15m_max') | float(0)] | max %}
-              {% set threshold = [2.5, monthly_peak - 0.3] | max %}
+              {% set monthly_peak = (states('sensor.electricity_capacity_cap') | float(2.5)) %}
+              {% set threshold = [state_attr('sensor.electricity_capacity_cap', 'floor') | float(2.5), monthly_peak - 0.3] | max %}
               {{ (banked > 1.2) and (projected > threshold) }}
             '';
           }
