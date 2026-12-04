@@ -240,7 +240,6 @@ in
             unique_id = "electricity_cost_daily_fixed";
             unit_of_measurement = "€";
             device_class = "monetary";
-            state_class = "measurement";
             icon = "mdi:calendar-today";
             state = ''
               {% set monthly = states('sensor.electricity_cost_monthly_fixed') | float(0) %}
@@ -253,7 +252,6 @@ in
             unique_id = "gas_cost_daily_fixed";
             unit_of_measurement = "€";
             device_class = "monetary";
-            state_class = "measurement";
             icon = "mdi:calendar-today";
             state = ''
               {% set monthly = states('sensor.gas_cost_monthly_fixed') | float(0) %}
@@ -366,7 +364,8 @@ in
           }
         ];
       }
-      # Accrue daily fixed costs into total_increasing monetary sensors for the Energy dashboard.
+      # Accrue daily fixed costs into monetary `total` sensors for the Energy dashboard
+      # (HA rejects total_increasing on device_class monetary; the value only grows, so sums are identical).
       # - 00:00: add today's daily fixed once (so the day already includes fixed cost)
       # - start / daily_fixed available: seed month-to-date (incl. today) if still 0
       #   (avoids startup race where start fired before daily_fixed existed)
@@ -393,7 +392,7 @@ in
             unique_id = "electricity_fixed_cost_total";
             unit_of_measurement = "€";
             device_class = "monetary";
-            state_class = "total_increasing";
+            state_class = "total";
             icon = "mdi:cash-clock";
             state = ''
               {% set daily = states('sensor.electricity_cost_daily_fixed') | float(0) %}
@@ -412,7 +411,7 @@ in
             unique_id = "gas_fixed_cost_total";
             unit_of_measurement = "€";
             device_class = "monetary";
-            state_class = "total_increasing";
+            state_class = "total";
             icon = "mdi:cash-clock";
             state = ''
               {% set daily = states('sensor.gas_cost_daily_fixed') | float(0) %}
