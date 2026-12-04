@@ -90,16 +90,17 @@
             # The 15-min peak (kW) we steer to: max(floor, this month's peak so far). Read by the
             # car charger headroom, the house battery's peak-shaving, the pylontech rebalance and
             # the peak alerts. Fluvius bills every month at >= 2.5 kW, so below that costs nothing.
-            # Nov-Feb the floor is lifted to 2.9 kW so the car charges faster off the grid; that
-            # raises those months' peaks by 0.4 kW, ~+0.13 kW on the 12-month average (~€8/year).
+            # Nov-Feb the floor is lifted to 3.5 kW so the car holds 13A (2.99 kW) off the grid with
+            # ~0.3 kW night baseload under the 0.1 kW margin; that raises those months' peaks by up to
+            # 1 kW, ~+0.33 kW on the 12-month average (~€19/year at 57.45 €/kW/yr).
             # Billing math (electricity_capacity_peak_12months, tariffs.nix) keeps the real 2.5.
             name = "electricity_capacity_cap";
             unique_id = "electricity_capacity_cap";
             state = ''
-              {% set floor_kw = 2.9 if now().month in [11, 12, 1, 2] else 2.5 %}
+              {% set floor_kw = 3.5 if now().month in [11, 12, 1, 2] else 2.5 %}
               {{ [floor_kw, states('sensor.electricity_delivery_power_monthly_15m_max') | float(0)] | max }}
             '';
-            attributes.floor = "{{ 2.9 if now().month in [11, 12, 1, 2] else 2.5 }}";
+            attributes.floor = "{{ 3.5 if now().month in [11, 12, 1, 2] else 2.5 }}";
             unit_of_measurement = "kW";
             device_class = "power";
             state_class = "measurement";
@@ -194,7 +195,7 @@
             device_class = "running";
           }       
           {
-            # Cap = sensor.electricity_capacity_cap (floor 2.5 kW, 2.9 kW Nov-Feb). Do NOT use electricity_delivery_power_15m_estimated
+            # Cap = sensor.electricity_capacity_cap (floor 2.5 kW, 3.5 kW Nov-Feb). Do NOT use electricity_delivery_power_15m_estimated
             # here: that assumes current power continues, and while the car is charging hard early
             # in the quarter the projection sits on the cap — even though tuya.nix will throttle
             # (capacity_headroom_current) and land under the peak. Alerts are for loads we cannot
