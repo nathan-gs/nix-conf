@@ -3,13 +3,13 @@
 buildHomeAssistantComponent rec {
   owner = "gvigroux";
   domain = "hon";
-  version = "0.8.4";
+  version = "0.8.7";
 
   src = fetchFromGitHub {
     owner = "gvigroux";
     repo = "hon";
     rev = version;
-    sha256 = "sha256-QujeqAT9tfMyfT++kIqh+/x1TKSQ+BqzHbw1ToQUWms=";
+    sha256 = "sha256-QyD1Kt1i49xq9s4EvTsiptvfsUaOp/7iduMEz2Vb7+c=";
   };
 
 
