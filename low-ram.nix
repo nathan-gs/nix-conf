@@ -13,10 +13,10 @@
   documentation.doc.enable = false;
 
   # Cap journal on small root filesystems.
-  services.journald.extraConfig = ''
-    SystemMaxUse=200M
-    MaxRetentionSec=1week
-  '';
+  services.journald.settings.Journal = {
+    SystemMaxUse = "200M";
+    MaxRetentionSec = "1week";
+  };
 
   # Serialized builds (follower switch / GC) — avoid thrashing weak CPUs.
   nix.settings.max-jobs = 1;

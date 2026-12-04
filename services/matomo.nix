@@ -83,9 +83,7 @@ in
 
   # Increase PHP memory limit for Matomo archive processing
   # Default 128M causes empty responses on week/month/year report archiving
-  services.phpfpm.pools.matomo.phpOptions = lib.mkAfter ''
-    memory_limit = 512M
-  '';
+  services.phpfpm.pools.matomo.phpOptions.memory_limit = "512M";
 
   # Files are in the package; activation writes Plugins[] into config.ini.php.
   systemd.services.matomo-setup-update.script = lib.mkAfter ''
