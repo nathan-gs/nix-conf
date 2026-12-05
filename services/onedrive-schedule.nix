@@ -13,8 +13,9 @@
     path = [ pkgs.openssl ];
     serviceConfig = {
       Type = "oneshot";
-      # --synchronize: one full pass then exit (download_only set in confdir).
-      ExecStart = "${pkgs.onedrive}/bin/onedrive --synchronize --confdir=/var/lib/onedrive/onedrive_nathan_personal";
+      # --sync: one full pass then exit (download_only set in confdir).
+      # Not --synchronize: onedrive 2.5.12 (NixOS 26.11) rejects that old alias.
+      ExecStart = "${pkgs.onedrive}/bin/onedrive --sync --confdir=/var/lib/onedrive/onedrive_nathan_personal";
       User = "nathan";
       Nice = 15;
       IOSchedulingClass = "idle";
