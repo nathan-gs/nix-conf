@@ -81,8 +81,8 @@
       WatchdogSec = lib.mkForce 0;
 
       RestartSec = lib.mkForce "10s";
-      RestartSteps = 0;
-      RestartMaxDelaySec = "";
+      RestartSteps = 1;
+      RestartMaxDelaySec = "10s";
     };
   };
 }
