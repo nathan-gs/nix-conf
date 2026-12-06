@@ -5,6 +5,7 @@ set -euo pipefail
 TARGET="fotokader.l.nathan.gs:5555"
 KIOSK_PKG="com.freekiosk"
 KIOSK_ACTIVITY="com.freekiosk/.MainActivity"
+KIOSK_HOME_ACTIVITY="com.freekiosk/.HomeActivity"
 FRAMEO_PKG="net.frameo.frame"
 
 echo "[*] Connecting to ${TARGET} via nix-shell adb..."
@@ -21,6 +22,11 @@ adb -s "${TARGET}" wait-for-device
 echo "[*] 1. Disabling stock Frameo launcher..."
 adb -s "${TARGET}" shell pm disable-user --user 0 "${FRAMEO_PKG}" 2>/dev/null || \
 adb -s "${TARGET}" shell pm disable "${FRAMEO_PKG}" 2>/dev/null || true
+# Works before Device Owner is set; once FreeKiosk is Device Owner, Android
+# protects its components from shell changes (toggle Home Launcher inside
+# FreeKiosk's own Settings UI instead).
+adb -s "${TARGET}" shell pm enable "${KIOSK_HOME_ACTIVITY}" >/dev/null 2>&1 || true
+adb -s "${TARGET}" shell cmd package set-home-activity "${KIOSK_HOME_ACTIVITY}" >/dev/null 2>&1 || true
 
 echo "[*] 2. Applying system kiosk policies..."
 # Keep display awake permanently while connected to AC power

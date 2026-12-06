@@ -1,4 +1,20 @@
 { config, pkgs, lib, ... }:
+let
+  prefixDevices = lib.filter (d: d.macPrefix != null) config.homeNetwork.devices;
+
+  # Nested ifelse(substring(pkt4.mac, 0, N) == 0x..., 'name', ...) so devices
+  # whose Wi-Fi driver randomizes trailing MAC bytes on boot resolve to a
+  # stable flex-id; everything else evaluates to '' (leaving client-id alone).
+  flexIdExpr = lib.foldr (
+    d: acc:
+    let
+      bytes = lib.splitString ":" d.macPrefix;
+      len = toString (builtins.length bytes);
+      hex = "0x" + lib.toLower (lib.concatStrings bytes);
+    in
+    "ifelse(substring(pkt4.mac, 0, ${len}) == ${hex}, '${d.name}', ${acc})"
+  ) "''" prefixDevices;
+in
 {
   # DHCP moved off the router (it can't push a DHCP domain-suffix option),
   # onto nhtpc, so LAN clients get "l.nathan.gs" + blocky as DNS automatically.
@@ -28,6 +44,20 @@
       renew-timer = 10800;
       rebind-timer = 21600;
 
+      host-reservation-identifiers =
+        [ "hw-address" ] ++ lib.optional (prefixDevices != [ ]) "flex-id";
+
+      hooks-libraries = lib.optional (prefixDevices != [ ]) {
+        library = "${pkgs.kea}/lib/kea/hooks/libdhcp_flex_id.so";
+        parameters = {
+          identifier-expression = flexIdExpr;
+          # Rewrite Option 61 (client-id) during server processing so a rebooted
+          # client with newly randomized trailing MAC bytes reuses its existing
+          # lease immediately instead of conflicting until valid-lifetime ends.
+          replace-client-id = true;
+        };
+      };
+
       subnet4 = [
         {
           id = 1;
@@ -41,16 +71,20 @@
             { name = "domain-name"; data = "l.nathan.gs"; }
             { name = "domain-search"; data = "l.nathan.gs"; }
           ];
-          reservations = map (d: {
-            hw-address = d.mac;
-            ip-address = d.ip;
-            hostname = d.name;
-          } // lib.optionalAttrs (!d.internet) {
-            option-data = [
-              # nhtpc's eno1, same address as domain-name-servers above.
-              { name = "routers"; data = "192.168.0.2"; }
-            ];
-          }) config.homeNetwork.devices;
+          reservations = map (
+            d:
+            (if d.macPrefix != null then { flex-id = "'${d.name}'"; } else { hw-address = d.mac; })
+            // {
+              ip-address = d.ip;
+              hostname = d.name;
+            }
+            // lib.optionalAttrs (!d.internet) {
+              option-data = [
+                # nhtpc's eno1, same address as domain-name-servers above.
+                { name = "routers"; data = "192.168.0.2"; }
+              ];
+            }
+          ) config.homeNetwork.devices;
         }
       ];
     };

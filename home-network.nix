@@ -56,7 +56,20 @@
             type = lib.types.str;
             description = "Hostname under l.nathan.gs and kea's DHCP hostname.";
           };
-          mac = lib.mkOption { type = lib.types.str; };
+          mac = lib.mkOption {
+            type = lib.types.nullOr lib.types.str;
+            default = null;
+          };
+          macPrefix = lib.mkOption {
+            type = lib.types.nullOr lib.types.str;
+            default = null;
+            description = ''
+              Colon-separated leading MAC bytes (e.g. "88:00:33:77") for devices
+              whose Wi-Fi chip synthesizes random trailing bytes on every boot.
+              Matched via kea's flex_id hook (with replace-client-id) so both
+              the reservation and active lease stick across reboots.
+            '';
+          };
           ip = lib.mkOption { type = lib.types.str; };
           aliases = lib.mkOption {
             type = lib.types.listOf lib.types.str;
@@ -122,7 +135,9 @@
     # SwitchBot hub + relay for the same physical robot vacuum.
     { name = "switchbot-robot-k10"; mac = "ec:31:4a:05:55:e9"; ip = "192.168.0.39"; }
     { name = "vacuum"; mac = "88:57:1d:cb:18:fb"; ip = "192.168.0.40"; }
-    { name = "fotokader"; mac = "88:00:33:77:48:83"; ip = "192.168.0.41"; }
+    # AIC8800 SDIO Wi-Fi has no burned-in MAC and synthesizes random trailing
+    # bytes (88:00:33:77:xx:xx) on every boot, so match the 4-byte prefix.
+    { name = "fotokader"; macPrefix = "88:00:33:77"; ip = "192.168.0.41"; }
 
     # Media: .70-.79
     { name = "sonos-tv"; mac = "48:a6:b8:32:27:b5"; ip = "192.168.0.70"; }
@@ -138,4 +153,9 @@
     # the living room in use on weekdays.
     { name = "flaptop"; mac = "74:04:f1:48:e7:57"; ip = "192.168.0.100"; }
   ];
+
+  config.assertions = map (d: {
+    assertion = (d.mac != null) != (d.macPrefix != null);
+    message = "homeNetwork.devices '${d.name}': set exactly one of mac or macPrefix.";
+  }) config.homeNetwork.devices;
 }
