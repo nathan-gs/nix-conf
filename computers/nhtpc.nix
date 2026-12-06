@@ -203,7 +203,8 @@
   # eno1 is static, not a DHCP client, so it never gets the domain-search
   # suffix kea hands out to everyone else — set it explicitly here too.
   networking.search = [ "l.nathan.gs" ];
-  networking.interfaces.enp1s0.useDHCP = true;
+  # enp1s0 is unplugged; keep DHCP disabled (inherited from networking.useDHCP = false)
+  # to avoid 30s carrier-wait timeouts at boot.
 
   # Reject DHCP option 24 (path_mtu_aging_timeout) — router sends malformed values
   # causing constant "dhcp_envoption 24.0/3: malformed embedded option" errors

@@ -82,7 +82,7 @@
 
       RestartSec = lib.mkForce "10s";
       RestartSteps = 0;
-      RestartMaxDelaySec = "10s";
+      RestartMaxDelaySec = "";
     };
   };
 }

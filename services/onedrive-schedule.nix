@@ -20,8 +20,9 @@
       Nice = 15;
       IOSchedulingClass = "idle";
       IOSchedulingPriority = 7;
-      # Large tree walk on slow disks can take a while.
-      TimeoutStartSec = "6h";
+      # Large tree walk on slow disks can take a while (a full DB consistency
+      # check + sync exceeded 6h on 2026-12-06).
+      TimeoutStartSec = "10h";
 
       # This sync is what drives nnas into multi-second soft lockups. Measured
       # over 2026-09-09/10/12/13 it burns ~30 min of CPU and reads 40-42 GB from

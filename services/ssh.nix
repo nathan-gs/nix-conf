@@ -19,13 +19,10 @@
       X11Forwarding no
   '';
 
-  services.fail2ban.jails = {
-    sshd-aggresive = {
-      settings = {
-        enabled = true;
-        filter = "sshd[mode=aggressive]";
-      };
-    };
+  # NixOS already enables the `sshd` jail when openssh + fail2ban are enabled;
+  # configure it directly rather than adding a second overlapping jail.
+  services.fail2ban.jails.sshd.settings = {
+    filter = "sshd[mode=aggressive]";
   };
 
 

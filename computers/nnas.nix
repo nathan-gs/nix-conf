@@ -77,7 +77,9 @@
      "ata-ST8000DM004-2CX188_ZCT3QSTM"
      "ata-ST8000DM004-2CX188_ZCT3R4CQ"
     ];
-    smartd.rootDiskOptions = "-a -f -p -t -o on -n standby,q -s (S/../.././02|L/../../6/03) -W 4,45,50";
+    # Root 32 GB DOM/SSD (ata-SDV-32) does not support Offline or Self-Testing
+    # (-o on / -s ...), so monitor attributes/temps only.
+    smartd.rootDiskOptions = "-a -f -p -t -n standby,q -W 4,45,50";
 
     btrfs = {
       volumes = [

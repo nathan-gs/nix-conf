@@ -12,4 +12,11 @@
     ignoreIP = config.homeNetwork.trustedSources;
   };
 
+  # Restrict fail2ban's systemd journal reader to local journals only
+  # (SD_JOURNAL_LOCAL_ONLY = 1). Without this, python-systemd opens
+  # /var/log/journal/remote/ too and feeds nnas's forwarded logs into
+  # nhtpc's jails.
+  systemd.services.fail2ban.serviceConfig.Environment = [
+    "F2B_SYSTEMD_DEFAULT_FLAGS=1"
+  ];
 }

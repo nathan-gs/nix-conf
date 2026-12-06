@@ -93,7 +93,8 @@
   powerManagement = {
     enable = true;
     powertop.enable = true;
-    scsiLinkPolicy = "med_power_with_dipm";
+    # No scsiLinkPolicy: nnas's SATA/USB hosts either lack
+    # link_power_management_policy or return EOPNOTSUPP at boot.
     # No cpuFreqGovernor: the Atom D2701 exposes no P-states under this BIOS,
     # so there is no cpufreq driver and no /sys/.../cpu0/cpufreq at all. Asking
     # for "schedutil" was inert — it only ever produced a boot-time
