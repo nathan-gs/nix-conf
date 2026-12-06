@@ -125,11 +125,11 @@
         "sbt": "sbt"
       },
       "locked": {
-        "lastModified": 1796502026,
-        "narHash": "sha256-MLa8l8vV7LCSxkmkme9KqlXY2G7a9m79i7bolFmDuHc=",
+        "lastModified": 1796555017,
+        "narHash": "sha256-obzQEb0wXP+0oDjMEIwgYpdejv69q1LrDMZ8WnZItwc=",
         "owner": "nathan-gs",
         "repo": "photoprism-slideshow",
-        "rev": "d58cc147dffb6f0ce2a63c1a3151271b0e5ead63",
+        "rev": "337e02b3218fadd61ddae15fc0c9ef8417666680",
         "type": "github"
       },
       "original": {
