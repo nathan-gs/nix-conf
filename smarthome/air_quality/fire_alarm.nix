@@ -93,39 +93,42 @@ let
   # scheduled Zigbee writes fail too. A hand-run read at 14:52 the same day
   # answered on the first try. Hence:
   #
-  #   - every probe is confirmed by the entity leaving `unavailable`, and resent up
-  #     to `probeAttempts` times a minute apart when it does not. Each publish
-  #     makes a fresh immediate radio attempt before herdsman queues it, so
-  #     resending from here is not just adding to a stuck queue.
-  #   - the schedule sits at :20, away from the :00 traffic.
+  #   - every probe is confirmed by a fresh `last_reported` timestamp (while not
+  #     `unavailable`), and resent up to `probeAttempts` times a minute apart when
+  #     it does not. Each publish makes a fresh immediate radio attempt before
+  #     herdsman queues it, so resending from here is not just adding to a stuck
+  #     queue. Confirming on `last_reported` rather than availability alone is
+  #     what makes the preventive keepalives retry too: when the device is already
+  #     online, `not unavailable` was immediately true and a missed read went
+  #     unnoticed until the 25h timer ran out.
+  #   - the keepalive runs every 12h at 09:20 and 21:20, away from the :00
+  #     traffic and giving two confirmed windows inside the 25h timeout.
   #   - while the entity is unavailable, the probe is retried hourly instead of
-  #     waiting for the next morning.
+  #     waiting for the next keepalive.
   #
   # Three ways in, one read loop:
-  #   - 09:20, so a device that stays quiet is still touched once a day. The
-  #     device is online then, so the loop ends after one read - there is nothing
-  #     to confirm against while it is already available.
+  #   - 09:20 and 21:20, so a device that stays quiet is touched every 12h and
+  #     retried immediately if the first read misses the ~7.7s poll window.
   #   - its smoke entity sitting unavailable. z2m flips that 25h after the last
-  #     answer (availability.timeout on the device entry), which is exactly when
-  #     the daily read was missed or the link dropped.
+  #     answer (availability.timeout on the device entry), which is when the
+  #     link genuinely dropped or two consecutive keepalive bursts missed.
   #   - hourly at :20 for as long as it stays unavailable.
   # `from` is on/off so a startup `unknown` is not a dropped link. `for` skips
   # the few seconds every z2m restart spends republishing availability - each
   # probe spends a sealed cell, so a restart must not become one. Worst case,
   # with the link truly dead, is probeAttempts reads an hour; a read is a few
-  # bytes each way, far below what the device's own hourly check-in costs.
+  # bytes each way, far below what the device's own MAC polling costs.
   probeOfflineFor = "00:02:00";
   probeAttempts = 3;
   probeAttemptWait = "00:01:00";
-  probeKeepaliveAt = "09:20:00";
+  probeKeepaliveTimes = [ "09:20:00" "21:20:00" ];
   probeRetryMinute = "20";
   probeAutomations = map
     (a: ha.automation "system/fire_alarm.probe_${ha.genId a.probe}" {
       # A retry burst already in flight is the right answer to any new trigger,
       # so an overlapping one is simply dropped without a log warning.
       max_exceeded = "silent";
-      triggers = [
-        (ha.trigger.at probeKeepaliveAt)
+      triggers = (map ha.trigger.at probeKeepaliveTimes) ++ [
         {
           platform = "state";
           entity_id = a.smoke;
@@ -137,24 +140,33 @@ let
       ];
       conditions = [
         # The hourly tick is a retry, not a keepalive: let it through only while
-        # the device is actually offline. The other two triggers always run.
+        # the device is actually offline. The other triggers always run.
         (ha.condition.template "{{ trigger.platform != 'time_pattern' or is_state('${a.smoke}', 'unavailable') }}")
       ];
       actions = [
+        {
+          variables = {
+            before = "{{ states['${a.smoke}'].last_reported.isoformat() if states['${a.smoke}'] is not none else '' }}";
+          };
+        }
         {
           repeat = {
             sequence = [
               (ha.action.mqtt_publish "zigbee2mqtt/${a.probe}/get" ''{"smoke":""}'' false)
               {
-                # Success is the entity coming back; a slow-but-successful read
-                # answered in 18s when measured, so a minute is comfortable.
-                wait_template = "{{ not is_state('${a.smoke}', 'unavailable') }}";
+                # Success is a fresh report while not unavailable. While online,
+                # an unchanged `smoke: false` only fires `state_reported` (not
+                # `state_changed`), so wait_template may wait out the full minute
+                # before `until` observes the new `last_reported` - still one
+                # read, just confirmed before exiting. A slow-but-successful
+                # read answered in 18-24s when measured, so a minute is comfortable.
+                wait_template = "{{ not is_state('${a.smoke}', 'unavailable') and states['${a.smoke}'] is not none and states['${a.smoke}'].last_reported.isoformat() != before }}";
                 timeout = probeAttemptWait;
                 continue_on_timeout = true;
               }
             ];
             until = [
-              (ha.condition.template "{{ not is_state('${a.smoke}', 'unavailable') or repeat.index >= ${toString probeAttempts} }}")
+              (ha.condition.template "{{ (not is_state('${a.smoke}', 'unavailable') and states['${a.smoke}'] is not none and states['${a.smoke}'].last_reported.isoformat() != before) or repeat.index >= ${toString probeAttempts} }}")
             ];
           };
         }

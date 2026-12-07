@@ -211,12 +211,14 @@ unaffected.
 
   The poke is a `{"smoke": ""}` read (`battery` is not GET-able - `e.battery()`
   carries no `ea.STATE_GET`). `system/fire_alarm.probe_floor2_hallway_fire_alarm_main`
-  publishes it at 09:20, when
+  publishes it every 12h (09:20 and 21:20), when
   `binary_sensor.floor2_hallway_fire_alarm_main_smoke` has been `unavailable`
   for 2 minutes — that is z2m marking the device offline, so a dropped link is
-  read when it happens instead of waiting for the next morning — and then
-  hourly at :20 for as long as it stays unavailable. Each run waits a minute for
-  the entity to come back and resends up to 3 times if it does not. A read, so
+  read when it happens instead of waiting for the next keepalive — and then
+  hourly at :20 for as long as it stays unavailable. Each run snapshots
+  `last_reported`, waits a minute for a fresh report while not `unavailable`,
+  and resends up to 3 times if none arrives (so missed reads are retried even
+  while the device is still online). A read, so
   nothing is committed to the cell's flash. The trigger only counts a change
   from `on`/`off`, and the 2 minutes skips the availability republish every z2m
   restart does.

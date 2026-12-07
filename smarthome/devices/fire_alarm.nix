@@ -38,8 +38,9 @@ map
       # self-report: measured 2026-09-14/15 it went 5.5h and then 21h without
       # sending anything, and every lastSeen update came from something poking it.
       # Any shorter timeout just flaps. The poke is the smoke read in
-      # smarthome/air_quality/fire_alarm.nix: once a day, confirmed and resent
-      # when it gets no answer, and hourly for as long as this device is offline.
+      # smarthome/air_quality/fire_alarm.nix: every 12h, confirmed via
+      # `last_reported` and resent when it gets no answer, and hourly for as long
+      # as this device is offline.
       # The timeout stays long so a missed read shows up as offline instead of
       # the availability bit flapping on its own.
       #
