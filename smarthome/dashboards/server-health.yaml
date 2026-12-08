@@ -713,10 +713,16 @@ views:
             heading: WAN
             heading_style: subtitle
             icon: mdi:wan
-          # The GB-scaled sensors from smarthome/system/network.nix, not the
-          # integration's own *_wan_bytes_* entities: a tile shows a sensor's
-          # own unit, so the raw byte counters render as "870163456 B". See
-          # that file for why the conversion lives there and not here.
+          # Derived sensors from smarthome/system/network.nix backed by the
+          # integration's *_wan_bytes_* counters (average Mbit/s over each
+          # poll window + GB-scaled totals). See that file for why the scaling
+          # and derivative live there and not here.
+          - type: tile
+            entity: sensor.system_network_router_orange_wan_downstream_mbps
+            name: Downstream
+          - type: tile
+            entity: sensor.system_network_router_orange_wan_upstream_mbps
+            name: Upstream
           - type: tile
             entity: sensor.system_network_router_orange_wan_received_gb
             name: Received
@@ -729,6 +735,13 @@ views:
           - type: tile
             entity: sensor.system_network_system_network_router_orange_wan_errors_sent
             name: Errors out
+          - type: history-graph
+            hours_to_show: 48
+            entities:
+              - entity: sensor.system_network_router_orange_wan_downstream_mbps
+                name: Downstream
+              - entity: sensor.system_network_router_orange_wan_upstream_mbps
+                name: Upstream
           # Public IP and uptime: what you actually want when something
           # upstream is broken and you are on the phone to the ISP.
           - type: markdown

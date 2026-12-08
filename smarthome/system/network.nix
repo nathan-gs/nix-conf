@@ -10,9 +10,13 @@
 # and there is no byte-scaling equivalent, so the only way to get a readable
 # tile is a sensor that is already in the unit you want to read.
 #
-# Hence these two: same numbers, scaled to GB, with device_class data_size so
-# HA still offers per-entity unit conversion in the UI. The dashboard points at
-# these; the integration's own byte entities stay untouched and exact.
+# From those two raw byte counters we derive:
+#  1. GB-scaled totals (`wan_received_gb` / `wan_sent_gb`), with device_class
+#     data_size so HA still offers per-entity unit conversion in the UI.
+#  2. Average downstream/upstream throughput in Mbit/s (`wan_downstream_mbps` /
+#     `wan_upstream_mbps`) via HA's `derivative` platform (Δbytes / Δt over each
+#     poll window), converted to Mbit/s and guarded against negative spikes when
+#     the modem reboots and resets its counters.
 { config, lib, pkgs, ... }:
 let
   # The modem entity ids genuinely repeat the prefix: the integration slugifies
@@ -20,6 +24,8 @@ let
   # "system/network/router/orange". See the note in the dashboard.
   wanRx = "sensor.system_network_system_network_router_orange_wan_bytes_received";
   wanTx = "sensor.system_network_system_network_router_orange_wan_bytes_sent";
+  wanDownMbS = "sensor.system_network_router_orange_wan_downstream_mb_s";
+  wanUpMbS = "sensor.system_network_router_orange_wan_upstream_mb_s";
 
   # Guarded on the source being a real number. The modem drops its single
   # session every few hours and its sensors go unavailable until the
@@ -33,9 +39,40 @@ let
       {{ (v | float(0) / 1000000000) | round(3) }}
     {% endif %}
   '';
+
+  # Convert MB/s from the derivative helper to Mbit/s (* 8). Requiring >= 0
+  # also drops the one-sample negative spike when the modem reboots and its
+  # cumulative byte counters reset to zero.
+  scaleMbSToMbps = source: ''
+    {% set v = states('${source}') %}
+    {% if v not in ['unknown', 'unavailable', 'none', none] and v | float(-1) >= 0 %}
+      {{ (v | float(0) * 8) | round(2) }}
+    {% endif %}
+  '';
 in
 {
   services.home-assistant.config = {
+    sensor = [
+      {
+        platform = "derivative";
+        name = "system/network/router/orange.wan_downstream_mb_s";
+        unique_id = "system_network_router_orange_wan_downstream_mb_s";
+        source = wanRx;
+        unit_time = "s";
+        unit_prefix = "M";
+        round = 4;
+      }
+      {
+        platform = "derivative";
+        name = "system/network/router/orange.wan_upstream_mb_s";
+        unique_id = "system_network_router_orange_wan_upstream_mb_s";
+        source = wanTx;
+        unit_time = "s";
+        unit_prefix = "M";
+        round = 4;
+      }
+    ];
+
     template = [
       {
         sensor = [
@@ -59,6 +96,24 @@ in
             state_class = "total_increasing";
             icon = "mdi:upload";
             state = scaleToGb wanTx;
+          }
+          {
+            name = "system/network/router/orange.wan_downstream_mbps";
+            unique_id = "system_network_router_orange_wan_downstream_mbps";
+            unit_of_measurement = "Mbit/s";
+            device_class = "data_rate";
+            state_class = "measurement";
+            icon = "mdi:download-network";
+            state = scaleMbSToMbps wanDownMbS;
+          }
+          {
+            name = "system/network/router/orange.wan_upstream_mbps";
+            unique_id = "system_network_router_orange_wan_upstream_mbps";
+            unit_of_measurement = "Mbit/s";
+            device_class = "data_rate";
+            state_class = "measurement";
+            icon = "mdi:upload-network";
+            state = scaleMbSToMbps wanUpMbS;
           }
         ];
       }
