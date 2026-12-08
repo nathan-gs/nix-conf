@@ -11,14 +11,14 @@
 # From those two raw byte counters we derive:
 #  1. GB-scaled totals (`wan_received_gb` / `wan_sent_gb`), with device_class
 #     data_size so HA still offers per-entity unit conversion in the UI.
-#  2. Monthly GB totals (`wan_received_monthly_gb` / `wan_sent_monthly_gb`) via
-#     HA's `utility_meter` platform (resets on the 1st of each month and
-#     survives modem reboots).
+#  2. Monthly and yearly GB totals (`wan_received_gb_monthly`/`_yearly`,
+#     `wan_sent_gb_monthly`/`_yearly`) via `ha.utility_meter` (survives modem
+#     reboots).
 #  3. Average downstream/upstream throughput in Mbit/s (`wan_downstream_mbps` /
 #     `wan_upstream_mbps`) via HA's `derivative` platform (Δbytes / Δt over each
 #     poll window), converted to Mbit/s and guarded against negative spikes when
 #     the modem reboots and resets its counters.
-{ config, lib, pkgs, ... }:
+{ config, lib, pkgs, ha, ... }:
 let
   # The modem entity ids genuinely repeat the prefix: the integration slugifies
   # its device name, which is itself the topic-shaped
@@ -74,28 +74,14 @@ in
       }
     ];
 
-    utility_meter = {
-      system_network_router_orange_wan_received_monthly_gb = {
-        source = "sensor.system_network_router_orange_wan_received_gb";
-        name = "system/network/router/orange.wan_received_monthly_gb";
-        cycle = "monthly";
-      };
-      system_network_router_orange_wan_sent_monthly_gb = {
-        source = "sensor.system_network_router_orange_wan_sent_gb";
-        name = "system/network/router/orange.wan_sent_monthly_gb";
-        cycle = "monthly";
-      };
-      system_network_router_orange_wan_received_yearly_gb = {
-        source = "sensor.system_network_router_orange_wan_received_gb";
-        name = "system/network/router/orange.wan_received_yearly_gb";
-        cycle = "yearly";
-      };
-      system_network_router_orange_wan_sent_yearly_gb = {
-        source = "sensor.system_network_router_orange_wan_sent_gb";
-        name = "system/network/router/orange.wan_sent_yearly_gb";
-        cycle = "yearly";
-      };
-    };
+    utility_meter =
+      (ha.utility_meter "system_network_router_orange_wan_received_gb" "sensor.system_network_router_orange_wan_received_gb" "monthly")
+      //
+      (ha.utility_meter "system_network_router_orange_wan_received_gb" "sensor.system_network_router_orange_wan_received_gb" "yearly")
+      //
+      (ha.utility_meter "system_network_router_orange_wan_sent_gb" "sensor.system_network_router_orange_wan_sent_gb" "monthly")
+      //
+      (ha.utility_meter "system_network_router_orange_wan_sent_gb" "sensor.system_network_router_orange_wan_sent_gb" "yearly");
 
     template = [
       {
