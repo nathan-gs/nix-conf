@@ -4,16 +4,17 @@
 # config entry, so its sensors cannot be shaped at the source the way
 # services/blocky.nix and services/wireguard2mqtt.nix shape theirs.
 #
-# The modem reports its WAN totals as raw byte counters, and a card shows a
-# sensor's own unit — so a tile renders "870163456 B". The entities card's
-# `format:` option only covers timestamps (relative/total/date/time/datetime),
-# and there is no byte-scaling equivalent, so the only way to get a readable
-# tile is a sensor that is already in the unit you want to read.
+# The modem's overview/devStat endpoint (woody6402/techniclor_cga#4) reports
+# 64-bit cumulative WAN byte totals — unlike dig_interface's WANStats.Bytes*
+# counters, which are 32-bit and clamp at 2**32-1 (~4.3 GB).
 #
 # From those two raw byte counters we derive:
 #  1. GB-scaled totals (`wan_received_gb` / `wan_sent_gb`), with device_class
 #     data_size so HA still offers per-entity unit conversion in the UI.
-#  2. Average downstream/upstream throughput in Mbit/s (`wan_downstream_mbps` /
+#  2. Monthly GB totals (`wan_received_monthly_gb` / `wan_sent_monthly_gb`) via
+#     HA's `utility_meter` platform (resets on the 1st of each month and
+#     survives modem reboots).
+#  3. Average downstream/upstream throughput in Mbit/s (`wan_downstream_mbps` /
 #     `wan_upstream_mbps`) via HA's `derivative` platform (Δbytes / Δt over each
 #     poll window), converted to Mbit/s and guarded against negative spikes when
 #     the modem reboots and resets its counters.
@@ -22,8 +23,8 @@ let
   # The modem entity ids genuinely repeat the prefix: the integration slugifies
   # its device name, which is itself the topic-shaped
   # "system/network/router/orange". See the note in the dashboard.
-  wanRx = "sensor.system_network_system_network_router_orange_wan_bytes_received";
-  wanTx = "sensor.system_network_system_network_router_orange_wan_bytes_sent";
+  wanRx = "sensor.system_network_system_network_router_orange_wan_total_download";
+  wanTx = "sensor.system_network_system_network_router_orange_wan_total_upload";
   wanDownMbS = "sensor.system_network_router_orange_wan_downstream_mb_s";
   wanUpMbS = "sensor.system_network_router_orange_wan_upstream_mb_s";
 
@@ -72,6 +73,19 @@ in
         round = 4;
       }
     ];
+
+    utility_meter = {
+      system_network_router_orange_wan_received_monthly_gb = {
+        source = "sensor.system_network_router_orange_wan_received_gb";
+        name = "system/network/router/orange.wan_received_monthly_gb";
+        cycle = "monthly";
+      };
+      system_network_router_orange_wan_sent_monthly_gb = {
+        source = "sensor.system_network_router_orange_wan_sent_gb";
+        name = "system/network/router/orange.wan_sent_monthly_gb";
+        cycle = "monthly";
+      };
+    };
 
     template = [
       {

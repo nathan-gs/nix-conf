@@ -714,15 +714,21 @@ views:
             heading_style: subtitle
             icon: mdi:wan
           # Derived sensors from smarthome/system/network.nix backed by the
-          # integration's *_wan_bytes_* counters (average Mbit/s over each
-          # poll window + GB-scaled totals). See that file for why the scaling
-          # and derivative live there and not here.
+          # 64-bit overview/devStat byte counters (average Mbit/s over each
+          # poll window + monthly and cumulative GB totals). See that file for
+          # why the scaling and derivative live there and not here.
           - type: tile
             entity: sensor.system_network_router_orange_wan_downstream_mbps
             name: Downstream
           - type: tile
             entity: sensor.system_network_router_orange_wan_upstream_mbps
             name: Upstream
+          - type: tile
+            entity: sensor.system_network_router_orange_wan_received_monthly_gb
+            name: Month down
+          - type: tile
+            entity: sensor.system_network_router_orange_wan_sent_monthly_gb
+            name: Month up
           - type: tile
             entity: sensor.system_network_router_orange_wan_received_gb
             name: Received
