@@ -85,6 +85,16 @@ in
         name = "system/network/router/orange.wan_sent_monthly_gb";
         cycle = "monthly";
       };
+      system_network_router_orange_wan_received_yearly_gb = {
+        source = "sensor.system_network_router_orange_wan_received_gb";
+        name = "system/network/router/orange.wan_received_yearly_gb";
+        cycle = "yearly";
+      };
+      system_network_router_orange_wan_sent_yearly_gb = {
+        source = "sensor.system_network_router_orange_wan_sent_gb";
+        name = "system/network/router/orange.wan_sent_yearly_gb";
+        cycle = "yearly";
+      };
     };
 
     template = [
