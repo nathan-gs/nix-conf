@@ -15,25 +15,13 @@
     pkgs.libheif
   ]);
 
-  # DNS-01 so the cert also covers read.l.nathan.gs / read.wg.nathan.gs, which
-  # only resolve on the LAN/WireGuard and can't satisfy an HTTP-01 challenge.
-  security.acme.certs."read.nathan.gs" = {
-    group = "nginx";
-    dnsProvider = "cloudflare";
-    environmentFile = pkgs.writeText "acme-read-cloudflare-env" ''
-      CLOUDFLARE_EMAIL=${config.secrets.cloudflare.authEmail}
-      CLOUDFLARE_API_KEY=${config.secrets.cloudflare.authKey}
-    '';
-    extraDomainNames = [ "read.l.nathan.gs" "read.wg.nathan.gs" ];
-  };
-
-  services.nginx.virtualHosts."read.nathan.gs" = {
+  # Internal-only (LAN/WireGuard) using the shared wildcard cert (services/nginx.nix).
+  services.nginx.virtualHosts."read.l.nathan.gs" = {
     forceSSL = true;
-    useACMEHost = "read.nathan.gs";
-    serverAliases = [ "read.l.nathan.gs" "read.wg.nathan.gs" ];
-    # read.nathan.gs stays public; the .l/.wg aliases are internal-only.
+    useACMEHost = "internal-wildcard";
+    serverAliases = [ "read.wg.nathan.gs" ];
     extraConfig = ''
-      if ($homenet_reject) { return 403; }
+      ${config.homeNetwork.nginxLanOnly}
       proxy_buffering off;
     '';
     basicAuth = config.secrets.nginx.basicAuth;

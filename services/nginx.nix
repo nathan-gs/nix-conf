@@ -23,32 +23,25 @@ in
     recommendedProxySettings = true;
     recommendedTlsSettings = true;
 
-    # Only allow PFS-enabled ciphers with AES256
-    sslCiphers = "AES256+EECDH:AES256+EDH:!aNULL";
-    
     commonHttpConfig = ''
       # Add HSTS header with preloading to HTTPS requests.
       # Adding this header to HTTP requests is discouraged
       map $scheme $hsts_header {
           https   "max-age=31536000; includeSubdomains; preload";
       }
-      add_header Strict-Transport-Security $hsts_header;
+      add_header Strict-Transport-Security $hsts_header always;
 
       # Enable CSP for your services.
       add_header Content-Security-Policy "object-src 'self'; base-uri 'self';" always;
 
       # Minimize information leaked to other domains
-      add_header 'Referrer-Policy' 'origin-when-cross-origin';
+      add_header Referrer-Policy "origin-when-cross-origin" always;
 
       # Disable embedding as a frame
       add_header X-Frame-Options SAMEORIGIN always;
 
       # Prevent injection of code in other mime types (XSS Attacks)
-      add_header X-Content-Type-Options nosniff;
-
-      # Enable XSS protection of the browser.
-      # May be unnecessary when CSP is configured properly (see above)
-      add_header X-XSS-Protection "1; mode=block";
+      add_header X-Content-Type-Options nosniff always;
 
       # This might create errors
       proxy_cookie_path / "/; secure; HttpOnly; SameSite=strict";
@@ -95,41 +88,39 @@ in
       # DNS for the public names is the fix for that, not real_ip.
       ${lib.concatMapStringsSep "\n      " (r: "set_real_ip_from ${r};") cloudflareRanges}
       real_ip_header CF-Connecting-IP;
-
-      # Keep *.l.nathan.gs / *.wg.nathan.gs off the public internet.
-      #
-      # Those names share a server block (and therefore a listen socket) with
-      # the public name of the same service, and nginx selects the block from
-      # Host/SNI alone -- never from the address the connection arrived on.
-      # The router also DNATs WAN traffic to nhtpc's LAN address, so binding
-      # per-address cannot separate them either. That leaves the source IP as
-      # the only usable signal: an internal name from an external client is a
-      # spoofed Host header, so reject it.
-      #
-      # $homenet_reject is "1" only for (internal name, external client).
-      # Vhosts opt in with `if ($homenet_reject) { return 403; }`; a vhost with
-      # no public name at all uses homeNetwork.nginxLanOnly instead.
-      geo $homenet_client {
-        default 0;
-        ${lib.concatMapStringsSep "\n        " (r: "${r} 1;") config.homeNetwork.trustedSources}
-      }
-
-      map $host $homenet_only_name {
-        default 0;
-        "~^.+\.(l|wg)\.nathan\.gs$" 1;
-      }
-
-      map "$homenet_only_name$homenet_client" $homenet_reject {
-        default 0;
-        "10" 1;
-      }
     '';
 
+    # Explicit catch-all default server so unknown/bare-IP requests never fall
+    # into whichever real vhost sorts first alphabetically.
+    # - Port 443: rejectSSL emits `ssl_reject_handshake on;`, dropping unknown
+    #   or missing SNI handshakes without presenting any certificate.
+    # - Port 80: `deny all;` returns 403 and logs `access forbidden by rule`,
+    #   which still feeds the nginx-forbidden-custom fail2ban jail.
+    virtualHosts."_" = {
+      default = true;
+      rejectSSL = true;
+      extraConfig = "deny all;";
+    };
   };
 
   security.acme = {
     acceptTerms = true;
     defaults.email = config.secrets.email;
+
+    # Single wildcard cert for all internal-only *.l.nathan.gs and *.wg.nathan.gs
+    # vhosts. Using wildcards keeps internal service names (z2m, dns, ha, ...)
+    # out of public Certificate Transparency logs and avoids issuing a separate
+    # DNS-01 cert per internal service.
+    certs."internal-wildcard" = {
+      domain = "*.l.nathan.gs";
+      extraDomainNames = [ "*.wg.nathan.gs" ];
+      group = "nginx";
+      dnsProvider = "cloudflare";
+      environmentFile = pkgs.writeText "acme-internal-wildcard-cloudflare-env" ''
+        CLOUDFLARE_EMAIL=${config.secrets.cloudflare.authEmail}
+        CLOUDFLARE_API_KEY=${config.secrets.cloudflare.authKey}
+      '';
+    };
   };
 
   environment.etc."fail2ban/filter.d/nginx-http-auth-custom.conf".source = ./fail2ban/nginx-http-auth-custom.conf;

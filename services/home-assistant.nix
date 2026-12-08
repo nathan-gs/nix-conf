@@ -27,26 +27,12 @@
     SUBSYSTEM=="tty", ATTRS{idVendor}=="0403", ATTRS{idProduct}=="6001", SYMLINK+="solis-rs485"
   '';
 
-  # DNS-01 so the cert also covers ha.l.nathan.gs / ha.wg.nathan.gs, which
-  # only resolve on the LAN/WireGuard and can't satisfy an HTTP-01 challenge.
-  security.acme.certs."ha.nathan.gs" = {
-    group = "nginx";
-    dnsProvider = "cloudflare";
-    environmentFile = pkgs.writeText "acme-ha-cloudflare-env" ''
-      CLOUDFLARE_EMAIL=${config.secrets.cloudflare.authEmail}
-      CLOUDFLARE_API_KEY=${config.secrets.cloudflare.authKey}
-    '';
-    extraDomainNames = [ "ha.l.nathan.gs" "ha.wg.nathan.gs" ];
-  };
-
-  services.nginx.virtualHosts."ha.nathan.gs" = {
+  # Internal-only (LAN/WireGuard) using the shared wildcard cert (services/nginx.nix).
+  services.nginx.virtualHosts."ha.l.nathan.gs" = {
     forceSSL = true;
-    useACMEHost = "ha.nathan.gs";
-    serverAliases = [ "ha.l.nathan.gs" "ha.wg.nathan.gs" ];
-    # ha.nathan.gs stays public; the .l/.wg aliases are internal-only.
-    extraConfig = ''
-      if ($homenet_reject) { return 403; }
-    '';
+    useACMEHost = "internal-wildcard";
+    serverAliases = [ "ha.wg.nathan.gs" ];
+    extraConfig = config.homeNetwork.nginxLanOnly;
     locations."/" = {
       proxyPass = "http://127.0.0.1:8123";
       proxyWebsockets = true; # needed if you need to use WebSocket
@@ -85,8 +71,8 @@
         time_zone = "Europe/Brussels";
         country = "BE";
         #packages = "!include_dir_named packages";
-        external_url = "https://ha.nathan.gs";
-        internal_url = "https://ha.nathan.gs";
+        external_url = "https://ha.wg.nathan.gs";
+        internal_url = "https://ha.l.nathan.gs";
       };
       mqtt = {};
       lovelace = {

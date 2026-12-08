@@ -455,11 +455,9 @@ in
     mode = "purge";
   };
 
-  # DNS-over-HTTPS: nginx terminates TLS (same ACME-via-Cloudflare-DNS-01
-  # pattern as the rest of the fleet) and proxies to blocky's plain-HTTP
-  # DoH endpoint. DNS-01 works for dns.l.nathan.gs/dns.wg.nathan.gs even
-  # though they're not publicly reachable, since the challenge is just a
-  # TXT record under the nathan.gs zone.
+  # DNS-over-HTTPS: nginx terminates TLS and proxies to blocky's plain-HTTP
+  # DoH endpoint. Internal .l/.wg names use the shared internal wildcard cert
+  # (services/nginx.nix) so internal hostnames are not leaked in CT logs.
   security.acme.certs."dns.nathan.gs" = {
     group = "nginx";
     dnsProvider = "cloudflare";
@@ -467,15 +465,23 @@ in
       CLOUDFLARE_EMAIL=${config.secrets.cloudflare.authEmail}
       CLOUDFLARE_API_KEY=${config.secrets.cloudflare.authKey}
     '';
-    extraDomainNames = [ "dns.l.nathan.gs" "dns.wg.nathan.gs" ];
   };
 
   services.nginx.virtualHosts."dns.nathan.gs" = {
     forceSSL = true;
     useACMEHost = "dns.nathan.gs";
-    serverAliases = [ "dns.l.nathan.gs" "dns.wg.nathan.gs" ];
     # LAN/WireGuard only — DoH has no business being reachable from the
-    # public internet, unlike the rest of the vhosts on this nginx.
+    # public internet.
+    extraConfig = config.homeNetwork.nginxLanOnly;
+    locations."/dns-query" = {
+      proxyPass = "http://127.0.0.1:${toString httpPort}/dns-query";
+    };
+  };
+
+  services.nginx.virtualHosts."dns.l.nathan.gs" = {
+    forceSSL = true;
+    useACMEHost = "internal-wildcard";
+    serverAliases = [ "dns.wg.nathan.gs" ];
     extraConfig = config.homeNetwork.nginxLanOnly;
     locations."/dns-query" = {
       proxyPass = "http://127.0.0.1:${toString httpPort}/dns-query";

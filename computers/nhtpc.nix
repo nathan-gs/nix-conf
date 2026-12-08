@@ -248,7 +248,12 @@
     # accept, and before the chain is attached to FORWARD. INPUT is
     # untouched, so DHCP, DNS and MQTT to this host still match nixos-fw.
     # WireGuard return traffic is ESTABLISHED and is accepted first.
+    # Also isolate nnas (10.73.221.2, offsite) from forwarding anywhere: it
+    # only talks to nhtpc itself (INPUT/OUTPUT: SSH, MQTT, journal-remote),
+    # never to the home LAN or other WG peers. Inserted at position 1 so it
+    # runs before the wg0→eno1 ACCEPT rule added by internalInterfaces.
     extraCommands = ''
+      iptables -w -t filter -I nixos-filter-forward 1 -i wg0 -s 10.73.221.2 -j DROP
       iptables -w -t filter -A nixos-filter-forward -i eno1 -j DROP
     '';
   };

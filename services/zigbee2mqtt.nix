@@ -48,25 +48,15 @@ in
     };
   };
 
-  # DNS-01 because z2m.l.nathan.gs / z2m.wg.nathan.gs only resolve on the
-  # LAN/WireGuard and can't satisfy an HTTP-01 challenge. There is
+  # Uses the shared internal wildcard cert (services/nginx.nix) so z2m's
+  # hostname is not leaked in public Certificate Transparency logs. There is
   # deliberately no public z2m.nathan.gs: the frontend has no auth.
-  security.acme.certs."z2m.l.nathan.gs" = {
-    group = "nginx";
-    dnsProvider = "cloudflare";
-    environmentFile = pkgs.writeText "acme-z2m-cloudflare-env" ''
-      CLOUDFLARE_EMAIL=${config.secrets.cloudflare.authEmail}
-      CLOUDFLARE_API_KEY=${config.secrets.cloudflare.authKey}
-    '';
-    extraDomainNames = [ "z2m.wg.nathan.gs" ];
-  };
-
   services.nginx.virtualHosts."z2m.l.nathan.gs" = {
     forceSSL = true;
-    useACMEHost = "z2m.l.nathan.gs";
+    useACMEHost = "internal-wildcard";
     serverAliases = [ "z2m.wg.nathan.gs" ];
     # No public name and no auth on the frontend, so the source ACL is the
-    # only gate: deny outright rather than using the $homenet_reject guard.
+    # only gate.
     extraConfig = config.homeNetwork.nginxLanOnly;
     locations."/" = {
       proxyPass = "http://127.0.0.1:${toString frontendPort}";
