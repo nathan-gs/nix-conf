@@ -9,12 +9,14 @@ let
     { addr = 3; label = "US3000C"; }
   ];
 
-  # LFP voltage only fans out on the upper knee (~90–100 % SoC). 40 mV at
-  # rest there is "needs a longer absorb", not a failing cell — today's
-  # 147 mV collapsed to 1 mV once the pack dropped onto the plateau.
-  # Page only when the spread is still there *off* the knee (weak cell at
-  # the bottom) or a cell is emptying while SoC still says otherwise.
+  # LFP voltage fans out on both knees: the upper knee (~90–100 % SoC, where
+  # 147 mV collapsed to 1 mV once back on the plateau) and the lower knee
+  # (≤ 15 % SoC, where winter low-battery rests regularly hit 40–55 mV on
+  # US5000 while still > 3.11 V and ≤ 11 mV above 15 % SoC).
+  # Page only when the spread is still there on the plateau (15–90 % SoC)
+  # or a cell is emptying while SoC still says otherwise.
   cellImbalanceAlertMv = 40;
+  cellImbalanceMinSoc = 15;
   cellImbalancePlateauSoc = 90;
   cellImbalanceFor = "00:15:00";
   cellLowVoltageV = 3.05;
@@ -123,6 +125,7 @@ let
     {% set imb = states('${entityId pack "cell_imbalance"}') %}
     {% set soc = states('${entityId pack "state_of_charge"}') %}
     {{ ${packAvailable pack}
+       and (soc | float(0)) > ${toString cellImbalanceMinSoc}
        and (soc | float(100)) < ${toString cellImbalancePlateauSoc}
        and (imb | float(0)) > ${toString cellImbalanceAlertMv} }}
   '';
@@ -489,7 +492,7 @@ in
         actions = [
           (ha.action.notify
             "Battery cell imbalance (off the knee)"
-            ''{{ trigger.id }} is {{ states('sensor.pylontech_' + trigger.id + '_cell_imbalance') }} mV at {{ states('sensor.pylontech_' + trigger.id + '_state_of_charge') }}% SoC (threshold ${toString cellImbalanceAlertMv} mV below ${toString cellImbalancePlateauSoc}%). Min cell {{ states('sensor.pylontech_' + trigger.id + '_cell_min_voltage') }} V — spread on the plateau, not the normal 90–100% LFP knee. Check cell_voltages.''
+            ''{{ trigger.id }} is {{ states('sensor.pylontech_' + trigger.id + '_cell_imbalance') }} mV at {{ states('sensor.pylontech_' + trigger.id + '_state_of_charge') }}% SoC (threshold ${toString cellImbalanceAlertMv} mV between ${toString cellImbalanceMinSoc}–${toString cellImbalancePlateauSoc}%). Min cell {{ states('sensor.pylontech_' + trigger.id + '_cell_min_voltage') }} V — spread on the plateau, not the normal LFP knees. Check cell_voltages.''
           )
         ];
         mode = "queued";

@@ -41,15 +41,18 @@ process that a longer soak would visibly improve.
 
 No, as observed so far. The signal that *would* be worrying is already what
 `solar/battery/pylontech/alert.cell_imbalance` (pylontech.nix) watches for — imbalance
-**> 40 mV while pack SoC is still < 90 %** (`cellImbalancePlateauSoc`). That is the "weak cell
-emptying early / not actually reaching the top" case, and it has not fired for cell 12. What we
-see instead is imbalance strictly confined to the ≥ 97 % knee, gone within an hour of coming off
-it — exactly the case `alert.cell_imbalance`'s SoC-gated threshold is designed to *not* flag.
+**> 40 mV while pack SoC is on the plateau (15–90 %)** (`cellImbalanceMinSoc` to
+`cellImbalancePlateauSoc`). That is the "weak cell emptying early / not actually
+reaching the top" case, and it has not fired on the plateau. What we see instead is
+imbalance strictly confined to the ≥ 97 % upper knee (gone within an hour of coming off
+it) and the ≤ 10 % lower knee (observed Dec 2026: 41–55 mV on US5000 at 6.4–10.1 % SoC
+with min cell ~3.11 V, while staying ≤ 11 mV everywhere above 15 % SoC) — exactly the
+knee behavior `alert.cell_imbalance`'s SoC-gated window is designed to *not* flag.
 
 Worth re-checking if any of these change:
 - Imbalance stops collapsing to single-digit mV at rest/under load (would mean real capacity
   loss on cell 12, not just knee geometry).
-- The plateau alert (`< 90 % SoC`) actually fires for cell 12.
+- The plateau alert (`15–90 % SoC`) actually fires.
 - `sensor.pylontech_us5000_pack_2_cell_min_voltage` starts dropping below
   `cellLowVoltageV` (3.05 V) while SoC is still moderate — the early-empty signal
   (`alert.cell_low`).
