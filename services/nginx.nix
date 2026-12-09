@@ -49,6 +49,7 @@ let
           [[ "$ip" =~ ^[0-9a-fA-F:.]+$ ]] || exit 1
           line="deny ''${ip};"
           touch "$file"
+          chmod 0644 "$file"
           if ! grep -qxF "$line" "$file"; then
             printf '%s\n' "$line" >> "$file"
             reload_nginx
