@@ -14,8 +14,8 @@ buildHomeAssistantComponent rec {
   src = fetchFromGitHub {
     owner = "nathan-gs";
     repo = "techniclor_cga";              # note: upstream repo name is misspelled
-    rev = "e54e63024a89ce727ae30282a4123fda42baacdb";
-    hash = "sha256-e9f29aIH2IwpJu+Czh35lDHs9AzyMzH65PSiGxZz2wE=";
+    rev = "3b7ca8d4d7a3941401113d8894ac27f6bfcca55e";
+    hash = "sha256-5iAFz8z1UN4hcSTXZlNJAip8LvwLE/Gp9xfV26+XLp4=";
   };
 
   # manifest declares no requirements, but the code imports `requests`
