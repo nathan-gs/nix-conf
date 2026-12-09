@@ -70,7 +70,16 @@
     "kernel.kptr_restrict" = 2;
     # ptrace scope: only allow ptracing of descendants by default.
     "kernel.yama.ptrace_scope" = 1;
+    # Disable unprivileged eBPF and harden the BPF JIT compiler.
+    "kernel.unprivileged_bpf_disabled" = 1;
+    "net.core.bpf_jit_harden" = 2;
+    # Prevent symlink/FIFO/regular-file TOCTOU attacks in world-writable dirs like /tmp.
+    "fs.protected_fifos" = 2;
+    "fs.protected_regular" = 2;
   };
+
+  # Only wheel members may execute sudo at all.
+  security.sudo.execWheelOnly = true;
 
 
   # Select internationalisation properties.

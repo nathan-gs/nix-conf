@@ -15,7 +15,7 @@
       PHOTOPRISM_AUTH_MODE = "public";
       PHOTOPRISM_ORIGINALS_LIMIT = "-1";
       PHOTOPRISM_DETECT_NSFW = "false";
-      PHOTOPRISM_SITE_URL = "https://photoprism.l.nathan.gs/";
+      PHOTOPRISM_SITE_URL = "https://photoprism.nathan.gs/";
       PHOTOPRISM_LOG_LEVEL = "info";
       PHOTOPRISM_DATABASE_DRIVER = "mysql";
       PHOTOPRISM_DATABASE_NAME = "photoprism";
@@ -27,12 +27,44 @@
       PHOTOPRISM_DISABLE_BACKUPS = "true";
       PHOTOPRISM_DISABLE_RESTART = "true";
       PHOTOPRISM_DISABLE_WEBDAV = "true";
-      PHOTOPRISM_DEBUG = "true";
+      PHOTOPRISM_DEBUG = "false";
       PHOTOPRISM_DISABLE_TLS = "true";
       PHOTOPRISM_DISABLE_VIPS = "true";
       PHOTOPRISM_THUMB_SIZE = "1280";
     };
     package = pkgs.photoprism;
+  };
+
+  # Public cert covers only photoprism.nathan.gs; internal .l/.wg names use
+  # the shared wildcard cert (services/nginx.nix).
+  security.acme.certs."photoprism.nathan.gs" = {
+    group = "nginx";
+    dnsProvider = "cloudflare";
+    environmentFile = pkgs.writeText "acme-photoprism-cloudflare-env" ''
+      CLOUDFLARE_EMAIL=${config.secrets.cloudflare.authEmail}
+      CLOUDFLARE_API_KEY=${config.secrets.cloudflare.authKey}
+    '';
+  };
+
+  # Public vhost (needed for corporate-VPN laptops that cannot reach LAN/WG).
+  # Gated by Cloudflare-only origin check + HTTP Basic Auth.
+  services.nginx.virtualHosts."photoprism.nathan.gs" = {
+    forceSSL = true;
+    useACMEHost = "photoprism.nathan.gs";
+    basicAuth = config.secrets.nginx.basicAuth;
+    extraConfig = ''
+      if ($cf_or_trusted = 0) { return 444; }
+    '';
+    locations."/" = {
+      proxyPass = "http://127.0.0.1:2342";
+      proxyWebsockets = true; # needed if you need to use WebSocket
+      extraConfig = ''
+        proxy_ssl_server_name on;
+      '';
+    };
+    locations."/slideshow" = {
+      extraConfig = "deny all;";
+    };
   };
 
   # LAN/WireGuard only: no basic auth, reachable over both http and https.

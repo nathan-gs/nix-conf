@@ -28,6 +28,11 @@ in
 
       enableACME = true;
       forceSSL    = true;
+      # Only accept traffic arriving via Cloudflare (or LAN/WireGuard) so
+      # scanners hitting the WAN IP directly cannot bypass Cloudflare WAF.
+      extraConfig = ''
+        if ($cf_or_trusted = 0) { return 444; }
+      '';
 
       locations = {
         # Only this one location: /mt → /matomo.php (exact match, GET/POST allowed)

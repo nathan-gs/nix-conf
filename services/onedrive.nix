@@ -38,6 +38,11 @@
   services.nginx.virtualHosts."onedrive.nathan.gs" = {
     forceSSL = true;
     useACMEHost = "onedrive.nathan.gs";
+    # Only accept traffic arriving via Cloudflare (or LAN/WireGuard) so
+    # direct WAN-IP hits cannot bypass Cloudflare WAF.
+    extraConfig = ''
+      if ($cf_or_trusted = 0) { return 444; }
+    '';
     locations."/webhooks/onedrive" = {
       proxyPass = "http://127.0.0.1:8888";
       proxyWebsockets = true;

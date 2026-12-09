@@ -10,6 +10,66 @@ let
   # have retired is at worst a range we no longer receive traffic from. It
   # never trusts something it shouldn't.
   cloudflareRanges = import ../data/cloudflare-ips.nix;
+
+  banDir = "/var/lib/nginx-fail2ban";
+
+  # Managed by fail2ban's nginx-deny action: writes per-jail `deny <ip>;`
+  # files included by nginx so misbehaving clients are blocked by their real
+  # IP ($remote_addr from CF-Connecting-IP) even when proxied via Cloudflare.
+  fail2banNginxDeny = pkgs.writeShellScript "fail2ban-nginx-deny" ''
+    set -euo pipefail
+    export PATH="${lib.makeBinPath [ pkgs.coreutils pkgs.gnugrep pkgs.systemd pkgs.util-linux ]}"
+
+    op="$1"
+    jail="$2"
+    ip="''${3:-}"
+
+    # Only accept safe jail names.
+    [[ "$jail" =~ ^[a-zA-Z0-9_-]+$ ]] || exit 1
+
+    mkdir -p "${banDir}"
+    file="${banDir}/''${jail}.conf"
+
+    reload_nginx() {
+      if systemctl is-active --quiet nginx.service; then
+        systemctl reload nginx.service
+      fi
+    }
+
+    (
+      flock -x 9
+      case "$op" in
+        start|stop)
+          if [[ -e "$file" ]]; then
+            rm -f "$file"
+            reload_nginx
+          fi
+          ;;
+        ban)
+          [[ "$ip" =~ ^[0-9a-fA-F:.]+$ ]] || exit 1
+          line="deny ''${ip};"
+          touch "$file"
+          if ! grep -qxF "$line" "$file"; then
+            printf '%s\n' "$line" >> "$file"
+            reload_nginx
+          fi
+          ;;
+        unban)
+          [[ "$ip" =~ ^[0-9a-fA-F:.]+$ ]] || exit 1
+          if [[ -f "$file" ]]; then
+            tmp="$(mktemp "${banDir}/.''${jail}.XXXXXX")"
+            grep -vxF "deny ''${ip};" "$file" > "$tmp" || true
+            chmod 0644 "$tmp"
+            mv "$tmp" "$file"
+            reload_nginx
+          fi
+          ;;
+        *)
+          exit 1
+          ;;
+      esac
+    ) 9>"${banDir}/.lock"
+  '';
 in
 {
 
@@ -88,6 +148,21 @@ in
       # DNS for the public names is the fix for that, not real_ip.
       ${lib.concatMapStringsSep "\n      " (r: "set_real_ip_from ${r};") cloudflareRanges}
       real_ip_header CF-Connecting-IP;
+
+      # Block direct-to-WAN-IP origin bypass on Cloudflare-proxied vhosts.
+      # Checks $realip_remote_addr (the TCP peer IP *before* CF-Connecting-IP
+      # rewriting) against Cloudflare's edge ranges plus local LAN/WireGuard.
+      # Public vhosts opt in with `if ($cf_or_trusted = 0) { return 444; }`.
+      geo $realip_remote_addr $cf_or_trusted {
+        default 0;
+        ::1 1;
+        ${lib.concatMapStringsSep "\n        " (r: "${r} 1;") (cloudflareRanges ++ config.homeNetwork.trustedSources)}
+      }
+
+      # Real-IP bans maintained by fail2ban's nginx-deny action (blocks
+      # misbehaving clients even when traffic arrives through Cloudflare).
+      # Glob include succeeds cleanly when empty (incl. build-time nginx -t).
+      include ${banDir}/*.conf;
     '';
 
     # Explicit catch-all default server so unknown/bare-IP requests never fall
@@ -123,13 +198,29 @@ in
     };
   };
 
+  systemd.tmpfiles.rules = [
+    "d ${banDir} 0755 root root -"
+  ];
+
+  environment.etc."fail2ban/action.d/nginx-deny.conf".text = ''
+    [Definition]
+    actionstart = ${fail2banNginxDeny} start <name>
+    actionstop = ${fail2banNginxDeny} stop <name>
+    actioncheck =
+    actionban = ${fail2banNginxDeny} ban <name> <ip>
+    actionunban = ${fail2banNginxDeny} unban <name> <ip>
+  '';
+
   environment.etc."fail2ban/filter.d/nginx-http-auth-custom.conf".source = ./fail2ban/nginx-http-auth-custom.conf;
   environment.etc."fail2ban/filter.d/nginx-forbidden-custom.conf".source = ./fail2ban/nginx-forbidden-custom.conf;
 
   services.fail2ban.jails = {
     nginx-http-auth-custom = {
-      filter = "nginx-http-auth-custom";
-      enabled = true;
+      settings = {
+        enabled = true;
+        filter = "nginx-http-auth-custom";
+        action = "%(action_)s\n         nginx-deny[name=%(__name__)s]";
+      };
     };
 
     # Scanners denied by an access rule (see the filter for why that is only
@@ -147,6 +238,7 @@ in
         maxretry = 5;
         findtime = 600;
         bantime = 3600;
+        action = "%(action_)s\n         nginx-deny[name=%(__name__)s]";
       };
     };
   };
