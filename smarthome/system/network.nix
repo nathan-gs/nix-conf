@@ -23,8 +23,8 @@ let
   # The modem entity ids genuinely repeat the prefix: the integration slugifies
   # its device name, which is itself the topic-shaped
   # "system/network/router/orange". See the note in the dashboard.
-  wanRx = "sensor.system_network_system_network_router_orange_wan_total_download";
-  wanTx = "sensor.system_network_system_network_router_orange_wan_total_upload";
+  wanRx = "sensor.system_network_system_network_router_orange_wan_bytes_received";
+  wanTx = "sensor.system_network_system_network_router_orange_wan_bytes_sent";
   wanDownMbS = "sensor.system_network_router_orange_wan_downstream_mb_s";
   wanUpMbS = "sensor.system_network_router_orange_wan_upstream_mb_s";
 
