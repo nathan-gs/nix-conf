@@ -25,7 +25,7 @@ in
   # instead of the Technicolor. Kea merges option-data by option code, so
   # this replaces "routers" only — DNS, domain-name and domain-search still
   # come from the subnet, and every other client still gets 192.168.0.1.
-  # nhtpc drops what those hosts try to forward (computers/nhtpc.nix,
+  # nhtpc drops what those hosts try to forward (services/wireguard.nix,
   # networking.nat.extraCommands). That rule is on FORWARD, not INPUT:
   # DHCP to UDP 67, DNS and MQTT to this host are unaffected, and a renew
   # is on-link to 192.168.0.2, so the new gateway cannot black-hole DHCP.

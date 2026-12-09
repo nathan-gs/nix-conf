@@ -13,7 +13,7 @@
   options.homeNetwork.wgSubnet = lib.mkOption {
     type = lib.types.str;
     default = "10.73.221.0/24";
-    description = "WireGuard CIDR (wg0, peers defined in computers/nhtpc.nix).";
+    description = "WireGuard CIDR (wg0, peers defined in services/wireguard.nix).";
   };
 
   options.homeNetwork.trustedSources = lib.mkOption {

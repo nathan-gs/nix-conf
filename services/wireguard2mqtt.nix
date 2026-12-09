@@ -5,7 +5,7 @@ let
   script = ../ext/wireguard2mqtt.sh;
 
   # Peers come from the interface's own definition, so the hub's peer list is
-  # declared exactly once (in computers/<host>.nix) and adding a peer needs no
+  # declared exactly once (in services/wireguard.nix) and adding a peer needs no
   # change here, in the script, or on the dashboard.
   wgPeers = config.networking.wireguard.interfaces.${cfg.interface}.peers;
 
