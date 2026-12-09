@@ -202,6 +202,10 @@ in
     "d ${banDir} 0755 root root -"
   ];
 
+  # Upstream fail2ban.service runs with ProtectSystem=strict, so grant write
+  # access to the nginx-deny ban directory.
+  systemd.services.fail2ban.serviceConfig.ReadWritePaths = [ banDir ];
+
   environment.etc."fail2ban/action.d/nginx-deny.conf".text = ''
     [Definition]
     actionstart = ${fail2banNginxDeny} start <name>
