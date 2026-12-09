@@ -6,7 +6,7 @@
     enable = true;
     user = "nathan";
     settings.server.port = 32142;
-    openFirewall = true;
+    openFirewall = false;
   };
 
   systemd.services.komga.environment.LD_LIBRARY_PATH = lib.mkAfter (lib.makeLibraryPath [

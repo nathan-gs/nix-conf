@@ -6,16 +6,21 @@
   # Enable the OpenSSH daemon.
   services.openssh.enable = true;
 
-  services.openssh.settings.PermitRootLogin = "no";
-  services.openssh.settings.PasswordAuthentication = false;
-  services.openssh.settings.KbdInteractiveAuthentication = false;
-  services.openssh.ports = [22];
+  services.openssh.settings = {
+    PermitRootLogin = "no";
+    PasswordAuthentication = false;
+    KbdInteractiveAuthentication = false;
+    X11Forwarding = false;
+    AllowUsers = [ "nathan" "nills" "wesley" "mediaonly" ];
+  };
+  services.openssh.ports = [ 22 ];
 
   services.openssh.extraConfig = ''
     Match Group mediaonly
       ChrootDirectory /media/media
       ForceCommand internal-sftp
       AllowTcpForwarding no
+      AllowAgentForwarding no
       X11Forwarding no
   '';
 

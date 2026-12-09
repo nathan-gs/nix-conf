@@ -24,10 +24,20 @@
     wantedBy = [ "multi-user.target" ];
   };
 
+  # DNS-01 ACME so renewals stay reliable behind Cloudflare's orange-cloud proxy.
+  security.acme.certs."onedrive.nathan.gs" = {
+    group = "nginx";
+    dnsProvider = "cloudflare";
+    environmentFile = pkgs.writeText "acme-onedrive-cloudflare-env" ''
+      CLOUDFLARE_EMAIL=${config.secrets.cloudflare.authEmail}
+      CLOUDFLARE_API_KEY=${config.secrets.cloudflare.authKey}
+    '';
+  };
+
   # Webhook for live sync — only imported on nhtpc (not nnas).
   services.nginx.virtualHosts."onedrive.nathan.gs" = {
     forceSSL = true;
-    enableACME = true;
+    useACMEHost = "onedrive.nathan.gs";
     locations."/webhooks/onedrive" = {
       proxyPass = "http://127.0.0.1:8888";
       proxyWebsockets = true;
@@ -36,7 +46,7 @@
       '';
     };
     locations."/" = {
-      extraConfig = "return 403;";
+      extraConfig = "deny all;";
     };
   };
 }
