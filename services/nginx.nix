@@ -204,8 +204,12 @@ in
   ];
 
   # Upstream fail2ban.service runs with ProtectSystem=strict, so grant write
-  # access to the nginx-deny ban directory.
-  systemd.services.fail2ban.serviceConfig.ReadWritePaths = [ banDir ];
+  # access to the nginx-deny ban directory, and restart fail2ban whenever the
+  # action script changes (edits to action.d alone don't touch jail.local).
+  systemd.services.fail2ban = {
+    restartTriggers = [ fail2banNginxDeny ];
+    serviceConfig.ReadWritePaths = [ banDir ];
+  };
 
   environment.etc."fail2ban/action.d/nginx-deny.conf".text = ''
     [Definition]
@@ -240,8 +244,8 @@ in
       settings = {
         enabled = true;
         filter = "nginx-forbidden-custom";
-        maxretry = 5;
-        findtime = 600;
+        maxretry = 3;
+        findtime = 3600;
         bantime = 3600;
         action = "%(action_)s\n         nginx-deny[name=%(__name__)s]";
       };
