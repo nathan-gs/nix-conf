@@ -68,27 +68,6 @@
     alwaysOnPeers = [ "nnas" ];
   };
 
-  # Ping probe for the cable connection. `gateway` is the far end of the cable
-  # segment: the gateway of the modem's WAN DHCP lease, i.e. the CMTS at the
-  # node. It does not show in traceroute (it sends no TTL-exceeded) but answers
-  # echo directly, and it is what tells "the node is bad" from "the internet is
-  # bad". The modem reports the current value as
-  # sensor.system_network_system_network_router_orange_cga_dhcp_ipaddressgw;
-  # a new lease can move it, so the dashboard flags a mismatch with this
-  # constant. It does not alert, because carrier gear deprioritises ICMP.
-  # nnas.wg rides the same uplink inside WireGuard, so a problem on every
-  # target but not there points at DNS or routing rather than the line.
-  network2mqtt = {
-    enable = true;
-    password = config.secrets.mqtt.users.network2mqtt.password;
-    targets = [
-      { name = "cloudflare"; host = "1.1.1.1"; }
-      { name = "google"; host = "8.8.8.8"; }
-      { name = "gateway"; host = "94.110.32.1"; alert = false; }
-      { name = "nnas"; host = "nnas.wg"; }
-    ];
-  };
-
   # Leader: sole `nix flake update` + commit; then push the repos to nnas, which
   # builds and switches itself on its own timer.
   # After switch, wait for smarthome stack; rollback generation if still unhealthy.

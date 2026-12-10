@@ -266,7 +266,9 @@ is one thing, a ping probe. Every minute it sends 10 pings (0.2 s apart) to each
 publishes RTT and loss under `system/network/latency`, one record per target at
 `system/network/latency/target/<name>`. It exists to watch a flaky cable node: the modem's DOCSIS
 counters say how the line *looks*, this says how it *feels*. Targets are declared in
-`computers/nhtpc.nix`: 1.1.1.1, 8.8.8.8, the cable gateway, and `nnas.wg` which rides the same
+`services/network2mqtt.nix`: 1.1.1.1 (Cloudflare), 8.8.8.8 (Google), 9.9.9.9 (Quad9), 86.54.11.100
+(DNS4EU), 208.67.222.222 (OpenDNS), 94.140.14.14 (AdGuard), 212.224.255.253 (Orange BE), the cable
+gateway, and `nnas.wg` which rides the same
 uplink inside WireGuard. The gateway is the modem's WAN-lease gateway, the CMTS at the node (the
 far end of the coax); it is invisible to traceroute but answers echo directly. The modem publishes
 the live value as `sensor.system_network_system_network_router_orange_cga_dhcp_ipaddressgw`, and the

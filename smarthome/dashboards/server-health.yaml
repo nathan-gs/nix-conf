@@ -775,7 +775,7 @@ views:
 
       # Ping probe (services/network2mqtt.nix): how the connection *feels*, next
       # to the modem column that says how the line *looks*. Targets come from
-      # the module's own list in computers/nhtpc.nix and are discovered here by
+      # the module's own list in services/network2mqtt.nix and are discovered here by
       # entity-id shape, so adding one needs no edit. Deliberately third, ahead
       # of WireGuard: with max_columns 3 this owns the right-hand column and the
       # VPN wraps underneath blocky, where it reads fine.
@@ -799,7 +799,7 @@ views:
               exclude: []
             sort:
               method: friendly_name
-          # The gateway target is a constant in computers/nhtpc.nix while the
+          # The gateway target is a constant in services/network2mqtt.nix while the
           # modem reports the live lease gateway; a new lease can move it, and
           # a probe of a stale address would read as the node being down.
           - type: conditional
@@ -816,7 +816,7 @@ views:
                 **{{ states('sensor.system_network_system_network_router_orange_cga_dhcp_ipaddressgw') }}**
                 but the probe still pings
                 **{{ state_attr('binary_sensor.system_network_latency_target_gateway_reachable','host') }}** —
-                update the `gateway` target in computers/nhtpc.nix.
+                update the `gateway` target in services/network2mqtt.nix.
           # Per-run figures from each target's connectivity sensor, whose
           # attributes carry min/max/jitter so those are not three more
           # entities per target.

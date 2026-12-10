@@ -292,53 +292,82 @@ in
     };
   };
 
-  config = lib.mkIf cfg.enable {
-    systemd.services.network2mqtt = lib.recursiveUpdate
-      (mkUnit {
-        description = "network2mqtt: ping probe to MQTT";
-        mode = "probe";
-        quiet = true;
-      })
-      {
-        # `after` without `wants` draws an evaluation warning; the timer's
-        # 2-minute OnBootSec is what really waits for the network, this just
-        # orders a boot-time run behind the broker.
-        after = [ "network-online.target" "mosquitto.service" ];
-        wants = [ "network-online.target" ];
+  config = lib.mkMerge [
+    {
+      # Ping probe for the cable connection. `gateway` is the far end of the cable
+      # segment: the gateway of the modem's WAN DHCP lease, i.e. the CMTS at the
+      # node. It does not show in traceroute (it sends no TTL-exceeded) but answers
+      # echo directly, and it is what tells "the node is bad" from "the internet is
+      # bad". The modem reports the current value as
+      # sensor.system_network_system_network_router_orange_cga_dhcp_ipaddressgw;
+      # a new lease can move it, so the dashboard flags a mismatch with this
+      # constant. It does not alert, because carrier gear deprioritises ICMP.
+      # nnas.wg rides the same uplink inside WireGuard, so a problem on every
+      # target but not there points at DNS or routing rather than the line.
+      network2mqtt = {
+        enable = lib.mkDefault true;
+        password = lib.mkDefault config.secrets.mqtt.users.network2mqtt.password;
+        targets = lib.mkDefault [
+          { name = "cloudflare"; host = "1.1.1.1"; }
+          { name = "google"; host = "8.8.8.8"; }
+          { name = "quad9"; host = "9.9.9.9"; }
+          { name = "dns4eu"; host = "86.54.11.100"; }
+          { name = "opendns"; host = "208.67.222.222"; }
+          { name = "adguard"; host = "94.140.14.14"; }
+          { name = "orange"; host = "212.224.255.253"; }
+          { name = "gateway"; host = "94.110.32.1"; alert = false; }
+          { name = "nnas"; host = "nnas.wg"; }
+        ];
       };
+    }
+    (lib.mkIf cfg.enable {
+      systemd.services.network2mqtt = lib.recursiveUpdate
+        (mkUnit {
+          description = "network2mqtt: ping probe to MQTT";
+          mode = "probe";
+          quiet = true;
+        })
+        {
+          # `after` without `wants` draws an evaluation warning; the timer's
+          # 2-minute OnBootSec is what really waits for the network, this just
+          # orders a boot-time run behind the broker.
+          after = [ "network-online.target" "mosquitto.service" ];
+          wants = [ "network-online.target" ];
+        };
 
-    systemd.timers.network2mqtt = {
-      description = "network2mqtt: ping probe timer";
-      wantedBy = [ "timers.target" ];
-      timerConfig = {
-        OnBootSec = "2min";
-        OnUnitActiveSec = cfg.interval;
-        AccuracySec = "10s";
-        Persistent = false;
-      };
-    };
-
-    systemd.services.network2mqtt-discovery = lib.recursiveUpdate
-      (mkUnit {
-        description = "network2mqtt: publish Home Assistant MQTT discovery";
-        mode = "discovery";
-      })
-      {
-        wantedBy = [ "multi-user.target" ];
-        after = [ "network-online.target" "mosquitto.service" ];
-        wants = [ "network-online.target" ];
-        serviceConfig = {
-          Restart = "on-failure";
-          RestartSec = "30s";
+      systemd.timers.network2mqtt = {
+        description = "network2mqtt: ping probe timer";
+        wantedBy = [ "timers.target" ];
+        timerConfig = {
+          OnBootSec = "2min";
+          OnUnitActiveSec = cfg.interval;
+          AccuracySec = "10s";
+          Persistent = false;
         };
       };
 
-    # Manual, never timed. Needed after renaming a target or changing a key,
-    # and after removing a target whose retained config would otherwise keep
-    # its entities alive forever.
-    systemd.services.network2mqtt-purge = mkUnit {
-      description = "network2mqtt: purge Home Assistant MQTT discovery";
-      mode = "purge";
-    };
-  };
+      systemd.services.network2mqtt-discovery = lib.recursiveUpdate
+        (mkUnit {
+          description = "network2mqtt: publish Home Assistant MQTT discovery";
+          mode = "discovery";
+        })
+        {
+          wantedBy = [ "multi-user.target" ];
+          after = [ "network-online.target" "mosquitto.service" ];
+          wants = [ "network-online.target" ];
+          serviceConfig = {
+            Restart = "on-failure";
+            RestartSec = "30s";
+          };
+        };
+
+      # Manual, never timed. Needed after renaming a target or changing a key,
+      # and after removing a target whose retained config would otherwise keep
+      # its entities alive forever.
+      systemd.services.network2mqtt-purge = mkUnit {
+        description = "network2mqtt: purge Home Assistant MQTT discovery";
+        mode = "purge";
+      };
+    })
+  ];
 }
