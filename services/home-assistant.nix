@@ -12,7 +12,8 @@
 
   environment.systemPackages = [ pkgs.nixpkgs-unstable.home-assistant-cli ];
 
-  networking.firewall.allowedTCPPorts = [ 1400 8123 ];
+  # 1400: Sonos event callback. 8123 stays loopback-only (proxied via nginx).
+  networking.firewall.allowedTCPPorts = [ 1400 ];
 
   # solis_modbus talks to the inverter over a USB-RS485 adapter (dialout-owned tty).
   users.users.hass.extraGroups = [ "dialout" ];

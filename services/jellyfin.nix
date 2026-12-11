@@ -6,7 +6,9 @@
 
   services.jellyfin = {
     enable = true;
-    openFirewall = true;
+    # Closed: clients reach Jellyfin over HTTPS via nginx (m.l.nathan.gs / m.wg.nathan.gs),
+    # and DLNA (UDP 1900) is unused. Only UDP 7359 (Jellyfin client LAN discovery) is opened below.
+    openFirewall = false;
     group = "media";
 
     # VAAPI, not QSV: nhtpc's i3-8100 is Coffee Lake (Gen9). The only QSV
@@ -39,11 +41,17 @@
     };
   };
 
+  # Jellyfin client LAN auto-discovery (responds with JELLYFIN_PublishedServerUrl).
+  networking.firewall.allowedUDPPorts = [ 7359 ];
+
   # Upstream runs jellyfin with UMask 0077, so subtitles/NFOs/images it saves
   # next to the media come out 0600 and are unreadable for the rest of the
   # media group. Its own state dirs are 0700 via tmpfiles, so this only
   # loosens what it writes under /media.
-  systemd.services.jellyfin.serviceConfig.UMask = lib.mkForce "0002";
+  systemd.services.jellyfin = {
+    serviceConfig.UMask = lib.mkForce "0002";
+    environment.JELLYFIN_PublishedServerUrl = "https://m.l.nathan.gs";
+  };
 
   users.groups.media.members = [ "jellyfin" ];
 
