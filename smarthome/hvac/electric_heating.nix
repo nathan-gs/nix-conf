@@ -158,10 +158,11 @@ in
               {% endif %}
             '';
             device_class = "heat";
-            delay_on = ''
-              00:02:00              
-            '';            
-            delay_off.seconds = 120;
+            delay_on = "00:02:00";
+            delay_off = ''
+              {% set power_not_near_max_threshold = not(states('binary_sensor.electricity_delivery_power_near_max_threshold') | bool(false)) %}
+              {{ "00:02:00" if power_not_near_max_threshold else "00:00:00" }}
+            '';
           }
           {
             name = "floor1/nikolai/metering_plug/verwarming_target";

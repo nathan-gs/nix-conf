@@ -44,7 +44,6 @@ in
                   |rejectattr('entity_id', 'contains', 'dsmr_day')
                   |rejectattr('entity_id', 'contains', 'dsmr_consumption_gas_currently')
                   |rejectattr('entity_id', 'contains', 'dsmr_consumption_gas_read_at')
-                  |rejectattr('entity_id', 'contains', 'dsmr_consumption_gas_currently')
                   |rejectattr('entity_id', 'contains', 'dsmr_consumption_quarter_hour_peak_electricity_read')
                   |rejectattr('entity_id', 'contains', 'dsmr_reading_electricity_delivered_2_cost_2')
                   |rejectattr('entity_id', 'contains', 'dsmr_meter_stats_')
@@ -237,9 +236,15 @@ in
             actions = [
               (
                 ha.action.conditional
-                [(ha.condition.below "sensor.system_ha_unavailable_entities" 1)]
+                [
+                  (ha.condition.template ''
+                    {% set n = states('sensor.system_ha_unavailable_entities') | int(0) %}
+                    {% set ids = state_attr('sensor.system_ha_unavailable_entities', 'entity_id') %}
+                    {{ n < 1 or ids is none or (ids | count) < 1 }}
+                  '')
+                ]
                 [ (ha.action.persistent_notification.dismiss "system_ha_unavailable_entities") ]
-                [ (ha.action.persistent_notification.create "system_ha_unavailable_entities" "Unavailable Entities" ''{{ state_attr('sensor.system_ha_unavailable_entities','entity_id')|join('\n') }}'') ]
+                [ (ha.action.persistent_notification.create "system_ha_unavailable_entities" "Unavailable Entities" ''{{ state_attr('sensor.system_ha_unavailable_entities','entity_id') | default([], true) | join('\n') }}'') ]
               )
             ];
             mode = "queued";

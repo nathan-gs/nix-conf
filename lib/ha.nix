@@ -3,6 +3,30 @@
 let
 
   genId = id: (lib.strings.toLower (builtins.replaceStrings [ "/" "." " " ] [ "_" "_" "_" ] id));
+
+  notify_nathan = [
+    "mobile_app_nphone_p10pro"
+  ];
+
+  notify_all = notify_nathan ++ [
+    "mobile_app_fphone"
+  ];
+
+  # Build a single HA action targeting one or more notify services (all with
+  # continue_on_error = true so an offline/decommissioned phone never aborts
+  # the automation).
+  mkNotifyTargets = targets: data:
+    let
+      mkCall = target: {
+        service = "notify.${target}";
+        continue_on_error = true;
+        inherit data;
+      };
+    in
+    if builtins.length targets == 1 then
+      mkCall (builtins.head targets)
+    else
+      { parallel = map mkCall targets; };
   
   sensor = {
     temperature = name: value: {
@@ -204,13 +228,13 @@ let
       target.entity_id = "automation.${automation_name}";
     };
 
-    notify = title: message: {
-      service = "notify.mobile_app_nphone_p10pro";
-      data = {
-        title = title;
-        message = message;
-      };     
-    };
+    notify_targets = mkNotifyTargets;
+
+    notify = title: message:
+      mkNotifyTargets notify_nathan { inherit title message; };
+
+    notify_all = title: message:
+      mkNotifyTargets notify_all { inherit title message; };
 
     persistent_notification = {
       create = id: title: message: {
@@ -408,6 +432,8 @@ in
 {
 
   genId = genId;
+  notify_nathan = notify_nathan;
+  notify_all = notify_all;
   sensor = sensor;
   automation = automation;
   automationOnOff = automationOnOff;

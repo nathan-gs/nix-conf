@@ -295,18 +295,16 @@ let
     in
     "{% set locations = {${pairs}} %}{{ locations.get(trigger.entity_id, 'een onbekende melder') }}";
 
-  phones = [
-    "mobile_app_nphone"
-    "mobile_app_nphone_p10pro"
-    "mobile_app_fphone"
-  ];
-
+  # Uses ha.notify_all (defined in lib/ha.nix) so phone changes are maintained
+  # in one place. notify_targets expands to parallel per-phone calls with
+  # continue_on_error = true so a notification failure never aborts the rest of
+  # the fire response (heater/WTW shutoff or test sirensOff).
+  #
   # critical = true bypasses Do Not Disturb via the Android (ttl/priority/channel/
   # importance) and iOS (push.sound.critical) keys; each platform ignores the
   # other's. Tests deliberately do NOT get this - only a real fire may wake you.
-  notifyPhone = { title, message, tag, critical }: target: {
-    service = "notify.${target}";
-    data = {
+  notifyAll = { title, message, tag, critical }: [
+    (ha.action.notify_targets ha.notify_all {
       title = title;
       message = message;
       data = {
@@ -328,26 +326,24 @@ let
           };
         };
       };
-    };
+    })
+  ];
+
+  notifyAlarm = notifyAll {
+    title = "🔥 BRANDALARM";
+    message = "Rook gedetecteerd in ${whichAlarm}. Alle sirenes zijn geactiveerd. Wasmachine, droogkast en laadpaal gaan over 5 min uit - stop het alarm nu om dat te voorkomen.";
+    tag = "fire_alarm";
+    critical = true;
   };
 
-  notifyAlarm = map
-    (notifyPhone {
-      title = "🔥 BRANDALARM";
-      message = "Rook gedetecteerd in ${whichAlarm}. Alle sirenes zijn geactiveerd. Wasmachine, droogkast en laadpaal gaan over 5 min uit - stop het alarm nu om dat te voorkomen.";
-      tag = "fire_alarm";
-      critical = true;
-    })
-    phones;
+  notifyTest = notifyAll {
+    title = "🔔 Brandalarm test";
+    message = "Test gestart vanaf ${whichAlarm}. Alle sirenes loeien 15s en stoppen dan vanzelf.";
+    tag = "fire_alarm_test";
+    critical = false;
+  };
 
-  notifyTest = map
-    (notifyPhone {
-      title = "🔔 Brandalarm test";
-      message = "Test gestart vanaf ${whichAlarm}. Alle sirenes loeien 15s en stoppen dan vanzelf.";
-      tag = "fire_alarm_test";
-      critical = false;
-    })
-    phones;
+  bestEffort = act: act // { continue_on_error = true; };
 
 in
 {
@@ -376,11 +372,11 @@ in
       (ha.automation "system/fire_alarm.detected" {
         triggers = [ (ha.trigger.on smokeSensors) ];
         actions = [ (ha.action.on fireActive) ]
-          ++ sirensOn
-          ++ (map ha.action.on escapeLights)
+          ++ (map bestEffort sirensOn)
+          ++ (map (e: bestEffort (ha.action.on e)) escapeLights)
           ++ notifyAlarm
-          ++ (map ha.action.off heaters)
-          ++ [ (ha.action.off wtwPower) ];
+          ++ (map (e: bestEffort (ha.action.off e)) heaters)
+          ++ [ (bestEffort (ha.action.off wtwPower)) ];
       })
 
       # Shed the big loads only once the alarm has stood for the grace period.
@@ -405,11 +401,11 @@ in
       (ha.automation "system/fire_alarm.test" {
         triggers = [ (ha.trigger.on selfTestSensors) ];
         conditions = nothingAlarming;
-        actions = sirensOn
+        actions = (map bestEffort sirensOn)
           ++ notifyTest
           ++ [ (ha.action.delay "00:00:15") ]
           ++ [ allSmokeClear ]
-          ++ sirensOff;
+          ++ (map bestEffort sirensOff);
       })
 
       # Deliberately unconditional and free of notifications: clearing is idempotent,
@@ -431,9 +427,9 @@ in
             event_data = { action = "FIRE_ALARM_CLEAR"; };
           }
         ];
-        actions = sirensOff
+        actions = (map bestEffort sirensOff)
           ++ [ (ha.action.off fireActive) ]
-          ++ [ (ha.action.on wtwPower) ];
+          ++ [ (bestEffort (ha.action.on wtwPower)) ];
       })
 
     ] ++ probeAutomations;

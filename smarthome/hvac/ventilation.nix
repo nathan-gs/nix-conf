@@ -37,8 +37,8 @@
           tomorrow_max_temp = ''{{ states('sensor.weather_tomorrow_temperature_max') | float(30) }}'';
           mild_day_ahead_and_house_still_cool = ''{{ states('sensor.weather_tomorrow_temperature_max') | float(30) <= 25 and states('sensor.indoor_temperature') | float(19) < 23 }}'';
           house_needs_cooling_and_temp_outside_lower = ''{{ (states('binary_sensor.itho_wtw_bypass') | bool(false)) and (states('sensor.indoor_temperature') | float(19) > 23.5) and (states('sensor.outdoor_temperature') | float(19) + 2.5) < states('sensor.indoor_temperature') | float(19) and not (states('sensor.weather_tomorrow_temperature_max') | float(30) <= 25 and states('sensor.indoor_temperature') | float(19) < 23) }}'';
-          dewpoint_outdoor_smaller_then_indoor = ''{{ (states('sensor.outdoor_dewpoint') | float + 1) < (states('sensor.indoor_dewpoint') | float) }}'';
-          dewpoint_high_and_dewpoint_outdoor_lower = ''{{ ((states('sensor.indoor_dewpoint') | float(15.0) > 15.0) and ((states('sensor.outdoor_dewpoint') | float + 1) < (states('sensor.indoor_dewpoint') | float))) | bool }}'';
+          dewpoint_outdoor_smaller_then_indoor = ''{% set out_dp = states('sensor.outdoor_dewpoint') %}{% set in_dp = states('sensor.indoor_dewpoint') %}{{ is_number(out_dp) and is_number(in_dp) and (out_dp | float + 1) < (in_dp | float) }}'';
+          dewpoint_high_and_dewpoint_outdoor_lower = ''{% set out_dp = states('sensor.outdoor_dewpoint') %}{% set in_dp = states('sensor.indoor_dewpoint') %}{{ is_number(out_dp) and is_number(in_dp) and (in_dp | float > 15.0) and ((out_dp | float + 1) < (in_dp | float)) }}'';
           humidity_max_over_80 = ''{{ states('sensor.indoor_humidity_max') | float(100) > 80 }}'';
           electricity_delivery_power_near_max_threshold = ''{{ states('binary_sensor.electricity_delivery_power_max_threshold') | bool(false) }}'';
           is_not_electricity_delivery_power_max_threshold = ''{{ not (states('binary_sensor.electricity_delivery_power_max_threshold') | bool(false)) }}'';
@@ -77,6 +77,18 @@
                 low
               {% endif %}
             '';
+            icon = ''
+              {% set am = states('sensor.wtw_target_fan') %}
+              {% if am == "low" %}
+                mdi:fan-speed-1
+              {% elif am == "medium" %}
+                mdi:fan-speed-2
+              {% elif am == "high" %}
+                mdi:fan-speed-3
+              {% else %}
+                mdi:fan
+              {% endif %}
+            '';
             attributes = {
               is_cooking = ''{{ is_cooking }}'';
               is_home = ''{{ is_home }}'';
@@ -86,18 +98,6 @@
               house_needs_cooling_and_temp_outside_lower = ''{{ house_needs_cooling_and_temp_outside_lower }}'';
               is_hot_outside = ''{{ is_hot_outside }}'';
               electricity_delivery_power_near_max_threshold = ''{{ electricity_delivery_power_near_max_threshold }}'';
-              icon = ''
-                {% set am = states('sensor.wtw_target_fan') %}
-                {% if am == "low" %}
-                  mdi:fan-speed-1
-                {% elif am == "medium" %}
-                  mdi:fan-speed-2
-                {% elif am == "high" %}
-                  mdi:fan-speed-3
-                {% else %}
-                  mdi:fan
-                {% endif %}
-              '';
             };
           }
         ];
@@ -117,13 +117,7 @@
               {
                 unit_of_measurement = "ppm";
                 device_class = "carbon_dioxide";
-                icon = ''
-                  {% if states('sensor.house_co2_max') | float(100) > 100 %}
-                    mdi:molecule-co2
-                  {% else %}
-                    mdi:molecule-co2
-                  {% endif %}
-                '';
+                icon = "mdi:molecule-co2";
               }
           )
           (

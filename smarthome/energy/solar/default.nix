@@ -27,7 +27,6 @@
       entities = [
         "device_tracker.solis_s3wifi"
         "device_tracker.smartgatewayp1"
-        "automation.battery_change"
       ];
       entity_globs = [
       ];

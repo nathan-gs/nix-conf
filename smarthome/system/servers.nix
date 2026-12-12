@@ -153,7 +153,7 @@ in
       }
     ];
 
-    automation = [
+    "automation manual" = [
       # 30m of sustained problem: long enough to ride out a reboot or a switch
       # restarting units, short enough to matter for a failing disk.
       (ha.automation "system/network/server.problem.notify" {
@@ -164,13 +164,13 @@ in
           (ha.action.notify "Server health"
             ''
               {{ state_attr('binary_sensor.system_network_servers_problem','problems')
-                 | join('\n') }}
+                 | default([], true) | join('\n') }}
             '')
         ];
       })
 
-      # A server that stopped reporting. No `for:` beyond the expiry window
-      # itself — expire_after already is the grace period.
+      # A server that stopped reporting. 10m grace period on top of expire_after
+      # so a brief broker/network hiccup does not page.
       (ha.automation "system/network/server.unreachable.notify" {
         triggers = [
           (ha.trigger.off_for "binary_sensor.system_network_servers_unreachable" "00:10:00")
@@ -180,7 +180,7 @@ in
             ''
               No health data from: {{
                 state_attr('binary_sensor.system_network_servers_unreachable','unreachable')
-                | join(', ') }}
+                | default([], true) | join(', ') }}
             '')
         ];
       })

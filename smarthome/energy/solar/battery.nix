@@ -391,18 +391,7 @@ in
           (ha.action.delay "00:00:30")
           (ha.action.set_value "number.system_house_pv_force_charge_soc" ''{{ states('number.system_house_pv_overdischarge_soc') | float(10) - 1 }}'')
           (ha.action.delay "00:00:30")
-          (
-            ha.action.conditional 
-            [
-              (ha.condition.template ''{{ states('sensor.energy_production_today_remaining') | int(0) > 8 }}'')
-            ]
-            [
-              (ha.action.set_value "number.system_house_pv_overdischarge_soc" ''20'')
-            ]
-            [
-              (ha.action.set_value "number.system_house_pv_overdischarge_soc" ''20'')
-            ]
-          )
+          (ha.action.set_value "number.system_house_pv_overdischarge_soc" "20")
         ];
         mode = "queued";
       })
@@ -419,6 +408,9 @@ in
       })
       (ha.automation "solar/battery/overdischarge.control" {
         triggers = [(ha.trigger.state "sensor.solar_battery_overdischargesoc_target")];
+        conditions = [
+          (ha.condition.template "{{ states('sensor.solar_battery_overdischargesoc_target') | is_number }}")
+        ];
         actions = [
           (ha.action.set_value "number.system_house_pv_overdischarge_soc" ''{{ states('sensor.solar_battery_overdischargesoc_target') | int }}'')
         ];

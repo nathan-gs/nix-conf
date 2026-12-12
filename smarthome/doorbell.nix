@@ -16,13 +16,7 @@
         ];
         condition = [ ];
         action = [
-          {
-            service = "notify.mobile_app_nphone_p10pro";
-            data = {
-              title = "Deurbel";
-              message = "Deurbel: iemand aan de deur";
-            };
-          }
+          (ha.action.notify "Deurbel" "Deurbel: iemand aan de deur")
         ];
         mode = "single";
       }

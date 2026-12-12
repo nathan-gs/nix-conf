@@ -552,6 +552,10 @@
               # switch off conditions below mean this only restarts an interrupted charge and is
               # a no-op while already charging or when charging genuinely shouldn't run.
               (ha.trigger.time_pattern_minutes "/10")
+              # Also recover promptly if the switch turns off while should_charge is already on
+              # (e.g. a stop sequence whose turn_off landed just as should_charge came back on,
+              # or a transient EVSE trip). Debounced to 30s so a self-tripping EVSE cannot loop.
+              (ha.trigger.off_for "switch.system_car_charger" "00:00:30")
               (ha.trigger.on "binary_sensor.system_car_charger_vehicle_connected")
             ];
             conditions = [
@@ -712,12 +716,37 @@
             # writing either while it is off flips it back on. Written after, they re-enabled
             # the charger 5-10s after every stop (2026-11-14 13:30:37: off at :27, timer write
             # at :37, on again).
+            # Re-check should_charge after each delay: if it came back on during the 10s
+            # teardown, abort instead of turning off an active charge (2026-12-12: three times
+            # in 15m, should_charge recovered mid-stop, start skipped because switch was still
+            # on, then stop turned the switch off and left it off until the /10m trigger).
             actions = [
               (ha.action.set_value "number.system_car_charger_timer" 6)
               (ha.action.delay "00:00:05")
+              (ha.condition.off "binary_sensor.system_car_charger_should_charge")
+              (ha.condition.on "switch.system_car_charger")
               (ha.action.set_value "select.system_car_charger_charging_mode" "delayed_charge")
               (ha.action.delay "00:00:05")
-              (ha.action.off_retry "switch.system_car_charger" { })
+              (ha.action.conditional
+                [
+                  (ha.condition.off "binary_sensor.system_car_charger_should_charge")
+                  (ha.condition.on "switch.system_car_charger")
+                ]
+                [ (ha.action.off_retry "switch.system_car_charger" { }) ]
+                [
+                  # should_charge recovered after we already switched to delayed_charge —
+                  # restore immediate mode (only while switch is still on, since writing
+                  # mode while off flips the switch back on).
+                  (ha.action.conditional
+                    [
+                      (ha.condition.on "binary_sensor.system_car_charger_should_charge")
+                      (ha.condition.on "switch.system_car_charger")
+                    ]
+                    [ (ha.action.set_value "select.system_car_charger_charging_mode" "immediate") ]
+                    [ ]
+                  )
+                ]
+              )
             ];
           }
       )
@@ -773,19 +802,16 @@
                       }
                     ];
                     sequence = [
-                      {
-                        service = "notify.mobile_app_nphone_p10pro";
-                        data = {
-                          title = "Car charger";
-                          message = "Override is set to off — charger will not start tonight.";
-                          data.actions = [
-                            {
-                              action = "car_charger_override_auto";
-                              title = "Set to auto";
-                            }
-                          ];
-                        };
-                      }
+                      (ha.action.notify_targets ha.notify_nathan {
+                        title = "Car charger";
+                        message = "Override is set to off — charger will not start tonight.";
+                        data.actions = [
+                          {
+                            action = "car_charger_override_auto";
+                            title = "Set to auto";
+                          }
+                        ];
+                      })
                     ];
                   }
                   {
@@ -800,21 +826,18 @@
                       }
                     ];
                     sequence = [
-                      {
-                        service = "notify.mobile_app_nphone_p10pro";
-                        data = {
-                          title = "Car charger";
-                          message = ''
-                            Charger is not on auto — charge: {{ states('input_select.car_charge_override') }}, current: {{ states('input_select.system_car_charger_current_override_a') }}. It won't follow the schedule tonight.
-                          '';
-                          data.actions = [
-                            {
-                              action = "car_charger_override_auto";
-                              title = "Set both to auto";
-                            }
-                          ];
-                        };
-                      }
+                      (ha.action.notify_targets ha.notify_nathan {
+                        title = "Car charger";
+                        message = ''
+                          Charger is not on auto — charge: {{ states('input_select.car_charge_override') }}, current: {{ states('input_select.system_car_charger_current_override_a') }}. It won't follow the schedule tonight.
+                        '';
+                        data.actions = [
+                          {
+                            action = "car_charger_override_auto";
+                            title = "Set both to auto";
+                          }
+                        ];
+                      })
                     ];
                   }
                 ];
@@ -1049,19 +1072,16 @@
               }
             ];
             actions = [
-              {
-                service = "notify.mobile_app_nphone_p10pro";
-                data = {
-                  title = "Car charger";
-                  message = "House battery at {{ states('sensor.system_house_pv_battery_soc') }}% — switching to solar-only charging.";
-                  data.actions = [
-                    {
-                      action = "car_charger_override_auto";
-                      title = "Set to auto";
-                    }
-                  ];
-                };
-              }
+              (ha.action.notify_targets ha.notify_nathan {
+                title = "Car charger";
+                message = "House battery at {{ states('sensor.system_house_pv_battery_soc') }}% — switching to solar-only charging.";
+                data.actions = [
+                  {
+                    action = "car_charger_override_auto";
+                    title = "Set to auto";
+                  }
+                ];
+              })
             ];
           }
       )
@@ -1111,24 +1131,21 @@
                 ]
                 [ (ha.action.on "input_boolean.car_charge_sunny_tomorrow") ]
                 [ (ha.action.off "input_boolean.car_charge_sunny_tomorrow") ])
-              {
-                service = "notify.mobile_app_nphone_p10pro";
+              (ha.action.notify_targets ha.notify_nathan {
+                title = "Car charge plan for tomorrow";
+                message = ''
+                  Solar forecast ~{{ states('sensor.energy_production_tomorrow') | float(0) | round(0) }} kWh (min). {% if is_state('input_boolean.car_charge_sunny_tomorrow', 'on') %}☀️ Sunny.{% else %}☁️ Dull.{% endif %}
+                  No reply: {{ states('input_number.car_charge_grid_target') | float(70) | round(0) }}%. "Stay home" 50% (solar tops up) · "2 days driving" 70% · "Long drive" 100%.
+                '';
                 data = {
-                  title = "Car charge plan for tomorrow";
-                  message = ''
-                    Solar forecast ~{{ states('sensor.energy_production_tomorrow') | float(0) | round(0) }} kWh (min). {% if is_state('input_boolean.car_charge_sunny_tomorrow', 'on') %}☀️ Sunny.{% else %}☁️ Dull.{% endif %}
-                    No reply: {{ states('input_number.car_charge_grid_target') | float(70) | round(0) }}%. "Stay home" 50% (solar tops up) · "2 days driving" 70% · "Long drive" 100%.
-                  '';
-                  data = {
-                    tag = "car_charge_plan";
-                    actions = [
-                      { action = "car_charge_plan_stay_home"; title = "🏠 Stay home"; }
-                      { action = "car_charge_plan_drive_2days"; title = "🚗 2 days driving"; }
-                      { action = "car_charge_plan_long_drive"; title = "🛣️ Long drive"; }
-                    ];
-                  };
+                  tag = "car_charge_plan";
+                  actions = [
+                    { action = "car_charge_plan_stay_home"; title = "🏠 Stay home"; }
+                    { action = "car_charge_plan_drive_2days"; title = "🚗 2 days driving"; }
+                    { action = "car_charge_plan_long_drive"; title = "🛣️ Long drive"; }
+                  ];
                 };
-              }
+              })
             ];
           }
       )
@@ -1187,16 +1204,13 @@
                   }
                 ];
               }
-              {
-                service = "notify.mobile_app_nphone_p10pro";
-                data = {
-                  title = "Car charge plan for tomorrow";
-                  message = ''
-                    Grid-charging to {{ states('input_number.car_charge_grid_target') | float(70) | round(0) }}% tonight.
-                  '';
-                  data.tag = "car_charge_plan";
-                };
-              }
+              (ha.action.notify_targets ha.notify_nathan {
+                title = "Car charge plan for tomorrow";
+                message = ''
+                  Grid-charging to {{ states('input_number.car_charge_grid_target') | float(70) | round(0) }}% tonight.
+                '';
+                data.tag = "car_charge_plan";
+              })
             ];
           }
       )

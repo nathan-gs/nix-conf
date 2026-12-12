@@ -18,16 +18,10 @@
           {{ upcoming_date == tomorrow }}
         '';
         action = [
-          {
-            service = "notify.mobile_app_nphone_p10pro";
-            data = {
-              title = "Vuilnisbakken";
-              message = ''
-                {% set waste_types = state_attr('sensor.recycleapp_first_upcoming', 'Upcoming_waste_types') %}
-                Morgen vuilnisbakken: {{ waste_types }}
-              '';
-            };
-          }
+          (ha.action.notify "Vuilnisbakken" ''
+            {% set waste_types = state_attr('sensor.recycleapp_first_upcoming', 'Upcoming_waste_types') %}
+            Morgen vuilnisbakken: {{ waste_types }}
+          '')
         ];
         mode = "single";
       }

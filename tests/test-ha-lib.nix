@@ -84,6 +84,19 @@ let
       { grid_daily = { source = "sensor.grid"; cycle = "daily"; }; }
       (ha.utility_meter "grid" "sensor.grid" "daily"))
 
+    (assertEq "action.notify targets notify_nathan with continue_on_error"
+      { service = "notify.mobile_app_nphone_p10pro"; continue_on_error = true; }
+      (let a = ha.action.notify "t" "m"; in {
+        inherit (a) service continue_on_error;
+      }))
+
+    (assertEq "action.notify_all expands notify_all in parallel with continue_on_error"
+      [
+        { service = "notify.mobile_app_nphone_p10pro"; continue_on_error = true; }
+        { service = "notify.mobile_app_fphone"; continue_on_error = true; }
+      ]
+      (map (a: { inherit (a) service continue_on_error; }) (ha.action.notify_all "t" "m").parallel))
+
     # Regression check for avg_from_list index-mismatch bug:
     # Must iterate over `values | length` (not `valid_values | length`) so each
     # sensor keeps its own adjustment index when an earlier sensor is unavailable.
