@@ -243,6 +243,7 @@ let
       pkgs.wireguard-tools
     ];
     environment = {
+      MQTT_LIB = "${../ext/mqtt-lib.sh}";
       WG_IFACE = cfg.interface;
       WG_TOPIC = cfg.topic;
       WG_BROKER = cfg.broker;

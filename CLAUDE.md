@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Repository purpose
 
-Personal NixOS flake managing three machines. Edits here flow to real running systems via `switch.sh`; there is no staging.
+Personal NixOS flake managing two machines (`nhtpc`, `nnas`). Edits here flow to real running systems via `switch.sh`; there is no staging.
 
 ## ⛔ NEVER add Claude attribution trailers to commits
 
@@ -32,20 +32,19 @@ switch.
 ./switch.sh        # nixos-rebuild switch for the current host (uses `hostname --short`)
 ./upgrade.sh       # nix flake update + switch --upgrade
 sudo nixos-rebuild build --flake .#<host>   # dry build (used by auto-upgrade to gate a switch)
+./tests/run-tests.sh  # run bash + lib/ha.nix unit tests locally
+nix flake check    # run hermetic unit tests and evaluate both NixOS configurations
 nix flake metadata # quick sanity check; this is what CI runs
 ```
 
-The flake's `nixosConfigurations` are keyed by hostname (`nhtpc`, `ngo`, `nnas`), so `--flake .#<host>` is how you target a specific machine.
+The flake's `nixosConfigurations` are keyed by hostname (`nhtpc`, `nnas`), so `--flake .#<host>` is how you target a specific machine.
 
 ## Hosts
 
 | Host    | Role                                | Entry point              |
 |---------|-------------------------------------|--------------------------|
 | `nhtpc` | Home server (smarthome, media, HA)  | `computers/nhtpc.nix`    |
-| `ngo`   | Surface Go laptop, GNOME desktop    | `computers/ngo.nix`      |
 | `nnas`  | Headless NAS                        | `computers/nnas.nix`     |
-
-`ngo` is set up as a **remote-builder client** — it offloads x86_64 builds to `h.nathan.gs` (which is `nhtpc` via WireGuard). `nhtpc` runs the `nixdist` user (`services/remote-build-host.nix`) that accepts those builds. If you change things that affect closure size on `ngo`, expect builds to happen on `nhtpc`.
 
 ## Layout
 

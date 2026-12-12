@@ -215,6 +215,7 @@ let
     inherit description;
     path = [ pkgs.bash pkgs.coreutils pkgs.curl pkgs.gawk pkgs.jq pkgs.mosquitto ];
     environment = {
+      MQTT_LIB = "${../ext/mqtt-lib.sh}";
       BS_METRICS_URL = "http://127.0.0.1:${toString httpPort}/metrics";
       BS_TOPIC = statsTopic;
       BS_MQTT_USER = "blocky2mqtt";

@@ -103,35 +103,9 @@ baseline_reallocated() {
 }
 
 NOW="$(date +%s)"
-PUB_FAILURES=0
-
-# ── MQTT ─────────────────────────────────────────────────────────────────────
-# Retained: HA must see current state on restart, and a standby disk may not
-# publish for days.
-pub() {
-  local topic="$1" payload="$2"
-  # SH_DRY_RUN=1 prints what would be published — handy for testing a new host
-  # without touching the broker.
-  if [[ "${SH_DRY_RUN:-0}" == "1" ]]; then
-    printf '%s %s\n' "$topic" "$payload"
-    return
-  fi
-  local args=(-h "$BROKER" -p "$PORT" -q 1 -r -t "$topic" -m "$payload")
-  [[ -n "$MQTT_USER" ]] && args+=(-u "$MQTT_USER")
-  [[ -n "$MQTT_PASS" ]] && args+=(-P "$MQTT_PASS")
-  if ! mosquitto_pub "${args[@]}"; then
-    # Deliberately not fatal: one unreachable topic should not cost us the
-    # rest of the run. It does make the unit fail at the end, so an
-    # unpublishable host shows up as a failed unit rather than as silence.
-    echo "failed to publish ${topic}" >&2
-    PUB_FAILURES=$(( PUB_FAILURES + 1 ))
-  fi
-}
-
-# Turn a newline-separated problem list into a JSON array.
-problems_json() {
-  jq -R -s 'split("\n") | map(select(length > 0))' <<<"${1:-}"
-}
+DRY_RUN="${SH_DRY_RUN:-0}"
+# shellcheck source=./mqtt-lib.sh
+source "${MQTT_LIB:-$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/mqtt-lib.sh}"
 
 # Is there already a retained payload on this topic?
 #
@@ -745,13 +719,8 @@ case "$MODE" in
     # host's disk list — so a host registers its own entities and HA never
     # needs an inventory of the other machines.
     file="${SH_DISCOVERY_FILE:?SH_DISCOVERY_FILE is required for discovery mode}"
-    count=0
-    while IFS=$'\t' read -r topic payload; do
-      [[ -n "$topic" ]] || continue
-      pub "$topic" "$payload"
-      count=$(( count + 1 ))
-    done < <(jq -r '.[] | "\(.topic)\t\(.payload | tojson)"' "$file")
-    echo "published ${count} discovery configs" >&2
+    publish_from_file "$file" 0
+    echo "published ${PUBLISHED_COUNT} discovery configs" >&2
     ;;
   host)
     pub "${PREFIX}/host" "$(collect_host)"
@@ -769,7 +738,4 @@ case "$MODE" in
     ;;
 esac
 
-if [[ "$PUB_FAILURES" -gt 0 ]]; then
-  echo "${PUB_FAILURES} publish failure(s)" >&2
-  exit 1
-fi
+check_pub_failures

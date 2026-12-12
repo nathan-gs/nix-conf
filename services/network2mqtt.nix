@@ -162,6 +162,7 @@ let
     inherit description;
     path = [ pkgs.bash pkgs.coreutils pkgs.gnused pkgs.jq pkgs.mosquitto pkgs.iputils ];
     environment = {
+      MQTT_LIB = "${../ext/mqtt-lib.sh}";
       N2M_TOPIC = cfg.topic;
       N2M_BROKER = cfg.broker;
       N2M_PORT = toString cfg.port;

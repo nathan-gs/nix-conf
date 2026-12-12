@@ -556,6 +556,7 @@ let
     (builtins.toJSON diskMetrics);
 
   commonEnv = {
+    MQTT_LIB = "${../ext/mqtt-lib.sh}";
     SH_HOST = host;
     SH_TOPIC_PREFIX = prefix;
     SH_BROKER = cfg.broker;

@@ -60,12 +60,21 @@ let
   # minutes, but the stock "energy|,Wh$" rule matches "Energy" in the name and
   # sets device_class energy; HA rejects energy+min and drops the whole
   # discovery config, so the entity was never created. Pin it to duration.
+  #
+  # DeactivationsTemplimiter (d.60 STL cutoff count) and PrEnergyCountHc1/Hwc1
+  # (unitless predictive-maintenance counters) match "temp" and "energy" in
+  # mqtt-hassio.cfg, which gives them device_class temperature/energy with no
+  # unit and logs 3 warnings on every HA startup. Pin them to unitless
+  # total_increasing counters with no device_class.
   mqttHassioCfg = pkgs.runCommand "ebusd-mqtt-hassio.cfg" { } ''
     awk '
       $0 == "type_switch-number =" {
         print
         print "    sensor,,measurement = ^PumpPowervalue,$"
         print "    sensor,duration,measurement = ^PumpEnergySaveCalculatedTimeMonitorvalue,min$"
+        print "    sensor,,total_increasing = ^DeactivationsTemplimitervalue,$"
+        print "    sensor,,total_increasing = ^PrEnergyCountHc1value,$"
+        print "    sensor,,total_increasing = ^PrEnergyCountHwc1value,$"
         found = 1
         next
       }

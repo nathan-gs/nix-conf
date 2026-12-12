@@ -28,40 +28,9 @@ LIST_MAX_AGE_HOURS="${BS_LIST_MAX_AGE_HOURS:-48}"
 # `devices_without_internet_blocked` (see the `blocked` split below).
 DEVICES_WITHOUT_INTERNET_GROUPS="${BS_DEVICES_WITHOUT_INTERNET_GROUPS:-everything}"
 
-PUB_FAILURES=0
-
-# Retained, like every other publisher here: HA has to see current state on
-# restart, and this only runs hourly so an unretained record would leave the
-# entities unknown for up to an hour after every HA restart.
-pub() {
-  local topic="$1" payload="$2"
-  if [[ "${BS_DRY_RUN:-0}" == "1" ]]; then
-    printf '%s %s\n' "$topic" "$payload"
-    return
-  fi
-  local args=(-h "$BROKER" -p "$PORT" -q 1 -r -t "$topic" -m "$payload")
-  [[ -n "$MQTT_USER" ]] && args+=(-u "$MQTT_USER")
-  [[ -n "$MQTT_PASS" ]] && args+=(-P "$MQTT_PASS")
-  if ! mosquitto_pub "${args[@]}"; then
-    echo "failed to publish ${topic}" >&2
-    PUB_FAILURES=$(( PUB_FAILURES + 1 ))
-  fi
-}
-
-PUBLISHED_COUNT=0
-publish_from_file() {
-  local file="$1" empty="$2" count=0 topic payload
-  while IFS=$'\t' read -r topic payload; do
-    [[ -n "$topic" ]] || continue
-    if [[ "$empty" == "1" ]]; then
-      pub "$topic" ""
-    else
-      pub "$topic" "$payload"
-    fi
-    count=$(( count + 1 ))
-  done < <(jq -r '.[] | "\(.topic)\t\(.payload | tojson)"' "$file")
-  PUBLISHED_COUNT="$count"
-}
+DRY_RUN="${BS_DRY_RUN:-0}"
+# shellcheck source=./mqtt-lib.sh
+source "${MQTT_LIB:-$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/mqtt-lib.sh}"
 
 case "$MODE" in
   discovery)
@@ -258,8 +227,8 @@ case "$MODE" in
     # last run only — the same reasoning as the reallocated-sector baselines.
     (( d_failed > 0 )) && add_problem "${d_failed} blocklist download(s) failed"
 
-    problems_json="$(jq -R -s 'split("\n") | map(select(length > 0))' <<<"$problems")"
-    problem_count="$(jq 'length' <<<"$problems_json")"
+    problems_json_val="$(problems_json "$problems")"
+    problem_count="$(jq 'length' <<<"$problems_json_val")"
 
     payload="$(jq -n \
       --argjson ts "$(date +%s)" \
@@ -285,7 +254,7 @@ case "$MODE" in
       --argjson blocking_enabled "$blocking_enabled" \
       --arg list_refreshed "$refresh_iso" \
       --argjson list_age_hours "$age_hours" \
-      --argjson problems "$problems_json" \
+      --argjson problems "$problems_json_val" \
       --argjson problem_count "$problem_count" \
       '{
          ts: $ts, version: $version,
@@ -328,7 +297,4 @@ case "$MODE" in
     ;;
 esac
 
-if [[ "$PUB_FAILURES" -gt 0 ]]; then
-  echo "${PUB_FAILURES} publish failure(s)" >&2
-  exit 1
-fi
+check_pub_failures

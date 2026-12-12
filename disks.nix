@@ -30,32 +30,29 @@ let
   removeBackup = volume: ''
 SNAPSHOTS_TO_KEEP=40
 
-COUNT_SNAPSHOTS=0
-COUNT_SNAPSHOTS=`${pkgs.btrfs-progs}/bin/btrfs subvolume \
+COUNT_SNAPSHOTS=$(${pkgs.btrfs-progs}/bin/btrfs subvolume \
   list \
   -r \
   --sort=path,gen \
-  -o $BACKUP_PATH \
-  | grep ${volume} \
-  | grep nightly \
-  | wc -l`
+  -o "$BACKUP_PATH" \
+  | ${pkgs.gnugrep}/bin/grep -F "backup/${volume}/${volume}_nightly_" \
+  | wc -l)
 
-let "TO_DELETE=$COUNT_SNAPSHOTS - $SNAPSHOTS_TO_KEEP"
-if [ $TO_DELETE -gt 0 ]
+TO_DELETE=$(( COUNT_SNAPSHOTS - SNAPSHOTS_TO_KEEP ))
+if [ "$TO_DELETE" -gt 0 ]
 then
-  for i in `${pkgs.btrfs-progs}/bin/btrfs subvolume \
+  while IFS= read -r i; do
+    [ -n "$i" ] || continue
+    ${pkgs.btrfs-progs}/bin/btrfs subvolume delete -c "/media/disks/$i"
+  done < <(${pkgs.btrfs-progs}/bin/btrfs subvolume \
        list \
        -r \
        --sort=path,gen \
-       -o $BACKUP_PATH \
-       | grep ${volume} \
-       | grep nightly \
+       -o "$BACKUP_PATH" \
+       | ${pkgs.gnugrep}/bin/grep -F "backup/${volume}/${volume}_nightly_" \
        | ${pkgs.gawk}/bin/gawk '{ print $9 }' \
-       | head -n $TO_DELETE`;
-  do
-    ${pkgs.btrfs-progs}/bin/btrfs subvolume delete -c /media/disks/$i;
-  done
-fi      
+       | head -n "$TO_DELETE")
+fi
   '';
 in 
 
@@ -219,14 +216,15 @@ with lib;
       };
     };
 
-  systemd.services.disks-smr = {
+  systemd.services.disks-smr = mkIf btrfsEnabled {
     description = "Disks: Set timeouts for SMR disks";
     wantedBy = [ "multi-user.target" ];
+    serviceConfig.Type = "oneshot";
 
-    script = concatStringsSep "\n" (lib.imap (n: v: ''      
-      DEVICE="$(basename $(readlink -f ${v}))"
-      echo 600 > /sys/block/$DEVICE/device/timeout
-      echo 600 > /sys/block/$DEVICE/device/eh_timeout
+    script = concatStringsSep "\n" (lib.imap (n: v: ''
+      DEVICE="$(basename "$(readlink -f "${v}")")"
+      echo 600 > "/sys/block/$DEVICE/device/timeout"
+      echo 600 > "/sys/block/$DEVICE/device/eh_timeout"
     '') dataDisks);
   };
 
