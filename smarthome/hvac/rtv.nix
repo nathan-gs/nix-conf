@@ -41,8 +41,12 @@ in
       (ha.automation "hvac/rtv.temperature_calibration" {
         triggers = [(ha.trigger.time_pattern_minutes "/15")];
         actions = map((
-          v: ha.action.conditional 
-            [(ha.condition.template ''{{ states('sensor.${v.floor}_${v.zone}_temperature') != "unknown" }}'')]
+          v: ha.action.conditional
+            [(ha.condition.template ''
+              {{ states('sensor.${v.floor}_${v.zone}_temperature') | is_number
+                 and state_attr('climate.${v.floor}_${v.zone}_rtv_${v.name}', 'current_temperature') | is_number
+                 and states('number.${v.floor}_${v.zone}_rtv_${v.name}_local_temperature_calibration') | is_number }}
+            '')]
             [(
               ha.action.mqtt_publish "zigbee2mqtt/${v.floor}/${v.zone}/${v.type}/${v.name}/set" 
                 ''

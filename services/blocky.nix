@@ -265,6 +265,10 @@ in
         http = httpPort;
       };
 
+      # Host has no IPv6 default route; restrict upstream dials to IPv4 so DoH
+      # resolvers do not fail with "network is unreachable" on AAAA records.
+      connectIPVersion = "v4";
+
       # DNS-over-HTTPS upstreams so blocky's outgoing queries aren't plain
       # UDP/TCP. bootstrapDns resolves the DoH hostnames themselves before
       # blocky has a working resolver of its own.

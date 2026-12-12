@@ -28,27 +28,24 @@ let
   wanDownMbS = "sensor.system_network_router_orange_wan_downstream_mb_s";
   wanUpMbS = "sensor.system_network_router_orange_wan_upstream_mb_s";
 
-  # Guarded on the source being a real number. The modem drops its single
-  # session every few hours and its sensors go unavailable until the
-  # integration re-logs in, so an unguarded `| float / 1e9` would publish 0.0
-  # across every gap and put a false flat line in the statistics. Returning
-  # nothing at all makes these unavailable exactly when the source is, which is
-  # the truthful answer.
-  scaleToGb = source: ''
-    {% set v = states('${source}') %}
-    {% if v not in ['unknown', 'unavailable', 'none', none] and v | float(-1) >= 0 %}
-      {{ (v | float(0) / 1000000000) | round(3) }}
-    {% endif %}
+  # Guarded via `availability` on the source being a non-negative number. The
+  # modem drops its single session every few hours and its sensors go
+  # unavailable until the integration re-logs in; using `availability` marks
+  # these unavailable cleanly without emitting template validator errors or
+  # utility_meter "unknown" warnings.
+  sourceAvailable = source: ''
+    {{ states('${source}') | is_number and states('${source}') | float(0) >= 0 }}
   '';
 
-  # Convert MB/s from the derivative helper to Mbit/s (* 8). Requiring >= 0
-  # also drops the one-sample negative spike when the modem reboots and its
-  # cumulative byte counters reset to zero.
+  scaleToGb = source: ''
+    {{ (states('${source}') | float(0) / 1000000000) | round(3) }}
+  '';
+
+  # Convert MB/s from the derivative helper to Mbit/s (* 8). The >= 0 check in
+  # `sourceAvailable` also drops the one-sample negative spike when the modem
+  # reboots and its cumulative byte counters reset to zero.
   scaleMbSToMbps = source: ''
-    {% set v = states('${source}') %}
-    {% if v not in ['unknown', 'unavailable', 'none', none] and v | float(-1) >= 0 %}
-      {{ (v | float(0) * 8) | round(2) }}
-    {% endif %}
+    {{ (states('${source}') | float(0) * 8) | round(2) }}
   '';
 in
 {
@@ -96,6 +93,7 @@ in
             # are — not a monotonic lifetime total.
             state_class = "total_increasing";
             icon = "mdi:download";
+            availability = sourceAvailable wanRx;
             state = scaleToGb wanRx;
           }
           {
@@ -105,6 +103,7 @@ in
             device_class = "data_size";
             state_class = "total_increasing";
             icon = "mdi:upload";
+            availability = sourceAvailable wanTx;
             state = scaleToGb wanTx;
           }
           {
@@ -114,6 +113,7 @@ in
             device_class = "data_rate";
             state_class = "measurement";
             icon = "mdi:download-network";
+            availability = sourceAvailable wanDownMbS;
             state = scaleMbSToMbps wanDownMbS;
           }
           {
@@ -123,6 +123,7 @@ in
             device_class = "data_rate";
             state_class = "measurement";
             icon = "mdi:upload-network";
+            availability = sourceAvailable wanUpMbS;
             state = scaleMbSToMbps wanUpMbS;
           }
         ];

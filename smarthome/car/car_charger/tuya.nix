@@ -617,6 +617,7 @@
               (ha.action.on "switch.system_car_charger")
               (ha.action.delay "00:00:15")
             ];
+            max_exceeded = "silent";
           }
       )
 
@@ -773,6 +774,7 @@
               (ha.action.delay "00:00:05")
               (ha.action.off_retry "switch.system_car_charger" { })
             ];
+            max_exceeded = "silent";
           }
       )
 
