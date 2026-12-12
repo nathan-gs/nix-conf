@@ -1,9 +1,17 @@
 { config, pkgs, lib, ha, ... }:
+let
+  deviceIp = name: (lib.findFirst (d: d.name == name) (throw "sonos.nix: device '${name}' not in home-network.nix") config.homeNetwork.devices).ip;
+in
 {
 
   services.home-assistant.config = {
-    # Automatic Sonos discovery is working; static sonos.media_player.hosts is
-    # omitted so offline speakers do not log startup connection warnings.
+    # Explicit hosts are needed because UDP 1900 (SSDP) is closed in the
+    # firewall; listing the always-on speakers avoids No-route-to-host warnings
+    # for offline speakers while still letting Sonos discover the household.
+    sonos.media_player.hosts = map deviceIp [
+      "sonos-tv"
+      "sonos-keuken"
+    ];
 
     # Kitchen One: idle ~4 W (Sonos spec 3.1–4.1 W), playing ~8 W.
     powercalc.sensors = [

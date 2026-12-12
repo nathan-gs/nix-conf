@@ -1,4 +1,17 @@
 { config, pkgs, lib, ha, ... }:
+let
+  # Nix serializes attrsets alphabetically, so `variables:` entries must NOT
+  # reference sibling keys (e.g. `house_needs_cooling` sorts before
+  # `indoor_temperature`). Keep shared Jinja sub-expressions in Nix `let`.
+  indoorTemp = "states('sensor.indoor_temperature') | float(19)";
+  outdoorTemp = "states('sensor.outdoor_temperature') | float(19)";
+  tomorrowMaxTemp = "states('sensor.weather_tomorrow_temperature_max') | float(30)";
+  bypassOn = "states('binary_sensor.itho_wtw_bypass') | bool(false)";
+  mildDayCoolHouse = "(${tomorrowMaxTemp} <= 25 and ${indoorTemp} < 23)";
+  dewpointHigh = "(states('sensor.indoor_dewpoint') | float(15.0) > 15.0)";
+  dewpointOutLower = "(is_number(states('sensor.outdoor_dewpoint')) and is_number(states('sensor.indoor_dewpoint')) and (states('sensor.outdoor_dewpoint') | float + 1) < (states('sensor.indoor_dewpoint') | float))";
+  nearMaxPower = "(states('binary_sensor.electricity_delivery_power_max_threshold') | bool(false))";
+in
 {
 
   services.home-assistant.config = {
@@ -29,20 +42,20 @@
           is_home = ''{{ states('binary_sensor.anyone_home') | bool(true) }}'';
           is_cooking = ''{{ false }}'';
           is_using_sanitary = ''{{ states('input_boolean.floor0_wc_in_use') | bool(false) }}'';
-          dewpoint_high = ''{{ states('sensor.indoor_dewpoint') | float(15.0) > 15.0 }}'';
-          indoor_temperature = ''{{ states('sensor.indoor_temperature') | float(19) }}'';
-          outdoor_temperature = ''{{ states('sensor.outdoor_temperature') | float(19) }}'';
-          house_needs_cooling = ''{{ indoor_temperature > 23.5 }}'';
-          bypass = ''{{ states('binary_sensor.itho_wtw_bypass') | bool(false) }}'';
-          tomorrow_max_temp = ''{{ states('sensor.weather_tomorrow_temperature_max') | float(30) }}'';
-          mild_day_ahead_and_house_still_cool = ''{{ tomorrow_max_temp <= 25 and indoor_temperature < 23 }}'';
-          house_needs_cooling_and_temp_outside_lower = ''{{ bypass and house_needs_cooling and (outdoor_temperature + 2.5) < indoor_temperature and not mild_day_ahead_and_house_still_cool }}'';
-          dewpoint_outdoor_smaller_then_indoor = ''{% set out_dp = states('sensor.outdoor_dewpoint') %}{% set in_dp = states('sensor.indoor_dewpoint') %}{{ is_number(out_dp) and is_number(in_dp) and (out_dp | float + 1) < (in_dp | float) }}'';
-          dewpoint_high_and_dewpoint_outdoor_lower = ''{{ dewpoint_high and dewpoint_outdoor_smaller_then_indoor }}'';
+          dewpoint_high = ''{{ ${dewpointHigh} }}'';
+          indoor_temperature = ''{{ ${indoorTemp} }}'';
+          outdoor_temperature = ''{{ ${outdoorTemp} }}'';
+          house_needs_cooling = ''{{ ${indoorTemp} > 23.5 }}'';
+          bypass = ''{{ ${bypassOn} }}'';
+          tomorrow_max_temp = ''{{ ${tomorrowMaxTemp} }}'';
+          mild_day_ahead_and_house_still_cool = ''{{ ${mildDayCoolHouse} }}'';
+          house_needs_cooling_and_temp_outside_lower = ''{{ (${bypassOn}) and (${indoorTemp} > 23.5) and (${outdoorTemp} + 2.5) < (${indoorTemp}) and not ${mildDayCoolHouse} }}'';
+          dewpoint_outdoor_smaller_then_indoor = ''{{ ${dewpointOutLower} }}'';
+          dewpoint_high_and_dewpoint_outdoor_lower = ''{{ ${dewpointHigh} and ${dewpointOutLower} }}'';
           humidity_max_over_80 = ''{{ states('sensor.indoor_humidity_max') | float(100) > 80 }}'';
-          electricity_delivery_power_near_max_threshold = ''{{ states('binary_sensor.electricity_delivery_power_max_threshold') | bool(false) }}'';
-          is_not_electricity_delivery_power_max_threshold = ''{{ not electricity_delivery_power_near_max_threshold }}'';
-          is_hot_outside = ''{{ outdoor_temperature > 27 }}'';
+          electricity_delivery_power_near_max_threshold = ''{{ ${nearMaxPower} }}'';
+          is_not_electricity_delivery_power_max_threshold = ''{{ not ${nearMaxPower} }}'';
+          is_hot_outside = ''{{ ${outdoorTemp} > 27 }}'';
           is_high_co2 = ''{{ is_state('binary_sensor.house_co2_boost', 'on') or is_state('binary_sensor.house_co2_high', 'on') }}'';
           cooldown = ''{{ is_state('binary_sensor.wtw_high_cooldown', 'on') }}'';
         };
