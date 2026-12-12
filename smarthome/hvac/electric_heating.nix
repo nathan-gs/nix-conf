@@ -38,6 +38,50 @@ let
   # no bias handling.
   frostHeaterOutdoorBelow = 1.0;
 
+  peakAwareDelayOff = ''
+    {% set power_not_near_max_threshold = not(states('binary_sensor.electricity_delivery_power_near_max_threshold') | bool(false)) %}
+    {{ "00:02:00" if power_not_near_max_threshold else "00:00:00" }}
+  '';
+
+  mkSurplusHeater = { floor, room, surplusW, delayOn }:
+    let
+      prefix = "${floor}_${room}";
+    in
+    {
+      name = "${floor}/${room}/metering_plug/verwarming_target";
+      unique_id = "${prefix}_metering_plug_verwarming_target";
+      state = ''
+        ${autoWantedHeader}
+        {% set sensor = states('sensor.${prefix}_metering_plug_verwarming_power') | float(0) %}
+        {% set house_return = states('sensor.electricity_grid_returned_power_min_1m') | float(0) %}
+        {% set indoor_temp = states('sensor.${prefix}_temperature') | float(21) %}
+        {% set power_available = (house_return + sensor) %}
+        {% set needs_heating = (states('sensor.${prefix}_temperature_diff_wanted') | float(0)) > 0.7 %}
+        {% set use_electric = is_state('binary_sensor.heating_use_electric', 'on') %}
+        {# Export surplus heats even when far away; the grid never does. #}
+        {% if power_available > ${toString surplusW} and indoor_temp < temperature_max %}
+          true
+        {% elif far_away %}
+          false
+        {% elif needs_heating and use_electric %}
+          true
+        {% else %}
+          false
+        {% endif %}
+      '';
+      device_class = "heat";
+      delay_on = ''
+        {% set needs_heating = (states('sensor.${prefix}_temperature_diff_wanted') | float(0)) > 0.7 %}
+        {% set use_electric = is_state('binary_sensor.heating_use_electric', 'on') %}
+        {% if use_electric and needs_heating %}
+          00:00:00
+        {% else %}
+          ${delayOn}
+        {% endif %}
+      '';
+      delay_off = peakAwareDelayOff;
+    };
+
   automateTurnOn = v:
     {
       id = "${v}_turn_on";
@@ -159,85 +203,10 @@ in
             '';
             device_class = "heat";
             delay_on = "00:02:00";
-            delay_off = ''
-              {% set power_not_near_max_threshold = not(states('binary_sensor.electricity_delivery_power_near_max_threshold') | bool(false)) %}
-              {{ "00:02:00" if power_not_near_max_threshold else "00:00:00" }}
-            '';
+            delay_off = peakAwareDelayOff;
           }
-          {
-            name = "floor1/nikolai/metering_plug/verwarming_target";
-            unique_id = "floor1_nikolai_metering_plug_verwarming_target";
-            state = ''
-              ${autoWantedHeader}
-              {% set sensor = states('sensor.floor1_nikolai_metering_plug_verwarming_power') | float(0) %}
-              {% set house_return = states('sensor.electricity_grid_returned_power_min_1m') | float(0) %}
-              {% set indoor_temp = states('sensor.floor1_nikolai_temperature') | float(21) %}
-              {% set power_available = (house_return + sensor) %}
-              {% set needs_heating = (states('sensor.floor1_nikolai_temperature_diff_wanted') | float(0)) > 0.7 %}
-              {% set use_electric = is_state('binary_sensor.heating_use_electric', 'on') %}
-              {# Export surplus heats even when far away; the grid never does. #}
-              {% if power_available > 750 and indoor_temp < temperature_max %}
-                true
-              {% elif far_away %}
-                false
-              {% elif needs_heating and use_electric %}
-                true
-              {% else %}
-                false
-              {% endif %}
-            '';
-            device_class = "heat";
-            delay_on = ''
-              {% set needs_heating = (states('sensor.floor1_nikolai_temperature_diff_wanted') | float(0)) > 0.7 %}
-              {% set use_electric = is_state('binary_sensor.heating_use_electric', 'on') %}
-              {% if use_electric and needs_heating %}
-                00:00:00
-              {% else %}
-                00:02:00
-              {% endif %}
-            '';
-            delay_off = ''
-              {% set power_not_near_max_threshold = not(states('binary_sensor.electricity_delivery_power_near_max_threshold') | bool(false)) %}
-              {{ "00:02:00" if power_not_near_max_threshold else "00:00:00" }}
-            '';
-          }
-          {
-            name = "floor0/bureau/metering_plug/verwarming_target";
-            unique_id = "floor0_bureau_metering_plug_verwarming_target";
-            state = ''
-              ${autoWantedHeader}
-              {% set sensor = states('sensor.floor0_bureau_metering_plug_verwarming_power') | float(0) %}
-              {% set house_return = states('sensor.electricity_grid_returned_power_min_1m') | float(0) %}
-              {% set indoor_temp = states('sensor.floor0_bureau_temperature') | float(21) %}
-              {% set power_available = (house_return + sensor) %}      
-              {% set needs_heating = (states('sensor.floor0_bureau_temperature_diff_wanted') | float(0)) > 0.7 %}
-              {% set use_electric = is_state('binary_sensor.heating_use_electric', 'on') %}
-              {# Export surplus heats even when far away; the grid never does. #}
-              {% if power_available > 700 and indoor_temp < temperature_max %}
-                true
-              {% elif far_away %}
-                false
-              {% elif needs_heating and use_electric %}
-                true
-              {% else %}
-                false
-              {% endif %}
-            '';
-            device_class = "heat";
-            delay_on = ''
-              {% set needs_heating = (states('sensor.floor0_bureau_temperature_diff_wanted') | float(0)) > 0.7 %}
-              {% set use_electric = is_state('binary_sensor.heating_use_electric', 'on') %}
-              {% if use_electric and needs_heating %}
-                00:00:00
-              {% else %}
-                00:02:30
-              {% endif %}
-            '';
-            delay_off = ''
-              {% set power_not_near_max_threshold = not(states('binary_sensor.electricity_delivery_power_near_max_threshold') | bool(false)) %}
-              {{ "00:02:00" if power_not_near_max_threshold else "00:00:00" }}
-            '';
-          }
+          (mkSurplusHeater { floor = "floor1"; room = "nikolai"; surplusW = 750; delayOn = "00:02:00"; })
+          (mkSurplusHeater { floor = "floor0"; room = "bureau"; surplusW = 700; delayOn = "00:02:30"; })
           {
             name = "floor1/badkamer/metering_plug/verwarming_target";
             unique_id = "floor1_badkamer_metering_plug_verwarming_target";
@@ -261,10 +230,7 @@ in
                 00:03:00
               {% endif %}
             '';
-            delay_off = ''
-              {% set power_not_near_max_threshold = not(states('binary_sensor.electricity_delivery_power_near_max_threshold') | bool(false)) %}
-              {{ "00:02:00" if power_not_near_max_threshold else "00:00:00" }}
-            '';
+            delay_off = peakAwareDelayOff;
           }
         ];
       }

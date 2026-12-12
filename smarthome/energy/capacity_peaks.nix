@@ -1,4 +1,21 @@
 { config, pkgs, lib, ha, ... }:
+let
+  # Project the current 15-min quarter excluding the car charger (tuya.nix
+  # throttles the charger automatically under capacity_headroom_current).
+  carExcludedProjection = ''
+    {% set seconds_left = (15 - now().minute % 15) * 60 - now().second % 60 %}
+    {% if seconds_left < (15 * 60 - 30) %}
+      {% set banked = states('sensor.electricity_delivery_power_15m') | float(0) %}
+    {% else %}
+      {% set banked = 0 %}
+    {% endif %}
+    {% set current_kw = (states('sensor.electricity_grid_consumed_power_mean_1m') | float(states('sensor.electricity_grid_consumed_power') | float(0))) / 1000 %}
+    {% set charger_kw = states('sensor.car_charger_power') | int(0) / 1000 %}
+    {% set residual_kw = [0, current_kw - charger_kw] | max %}
+    {% set projected = banked + (residual_kw * seconds_left) / 900 %}
+    {% set monthly_peak = (states('sensor.electricity_capacity_cap') | float(2.5)) %}
+  '';
+in
 {
 
   services.home-assistant.config = {
@@ -204,17 +221,7 @@
             name = "electricity_delivery_power_max_threshold";
             unique_id = "electricity_delivery_power_max_threshold";
             state = ''
-              {% set seconds_left = (15 - now().minute % 15) * 60 - now().second % 60 %}
-              {% if seconds_left < (15 * 60 - 30) %}
-                {% set banked = states('sensor.electricity_delivery_power_15m') | float(0) %}
-              {% else %}
-                {% set banked = 0 %}
-              {% endif %}
-              {% set current_kw = (states('sensor.electricity_grid_consumed_power_mean_1m') | float(states('sensor.electricity_grid_consumed_power') | float(0))) / 1000 %}
-              {% set charger_kw = states('sensor.car_charger_power') | int(0) / 1000 %}
-              {% set residual_kw = [0, current_kw - charger_kw] | max %}
-              {% set projected = banked + (residual_kw * seconds_left) / 900 %}
-              {% set monthly_peak = (states('sensor.electricity_capacity_cap') | float(2.5)) %}
+              ${carExcludedProjection}
               {{ (banked > 1.5) and (projected >= monthly_peak) }}
             '';
           }
@@ -223,17 +230,7 @@
             name = "electricity_delivery_power_near_max_threshold";
             unique_id = "electricity_delivery_power_near_max_threshold";
             state = ''
-              {% set seconds_left = (15 - now().minute % 15) * 60 - now().second % 60 %}
-              {% if seconds_left < (15 * 60 - 30) %}
-                {% set banked = states('sensor.electricity_delivery_power_15m') | float(0) %}
-              {% else %}
-                {% set banked = 0 %}
-              {% endif %}
-              {% set current_kw = (states('sensor.electricity_grid_consumed_power_mean_1m') | float(states('sensor.electricity_grid_consumed_power') | float(0))) / 1000 %}
-              {% set charger_kw = states('sensor.car_charger_power') | int(0) / 1000 %}
-              {% set residual_kw = [0, current_kw - charger_kw] | max %}
-              {% set projected = banked + (residual_kw * seconds_left) / 900 %}
-              {% set monthly_peak = (states('sensor.electricity_capacity_cap') | float(2.5)) %}
+              ${carExcludedProjection}
               {% set threshold = [state_attr('sensor.electricity_capacity_cap', 'floor') | float(2.5), monthly_peak - 0.3] | max %}
               {{ (banked > 1.2) and (projected > threshold) }}
             '';

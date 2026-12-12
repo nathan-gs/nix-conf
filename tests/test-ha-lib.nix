@@ -84,6 +84,22 @@ let
       { grid_daily = { source = "sensor.grid"; cycle = "daily"; }; }
       (ha.utility_meter "grid" "sensor.grid" "daily"))
 
+    (assertEq "utility_meters generates base + multiple cycles"
+      {
+        grid = { source = "sensor.grid"; };
+        grid_daily = { source = "sensor.grid"; cycle = "daily"; };
+        grid_monthly = { source = "sensor.grid"; cycle = "monthly"; };
+      }
+      (ha.utility_meters "grid" "sensor.grid" [ null "daily" "monthly" ]))
+
+    (assertEq "availability joins is_number checks"
+      "{{ states('sensor.a') | is_number and states('sensor.b') | is_number }}"
+      (ha.availability [ "sensor.a" "sensor.b" ]))
+
+    (assertEq "condition.is_number builds template condition"
+      { condition = "template"; value_template = "{{ states('sensor.x') | is_number }}"; }
+      (ha.condition.is_number "sensor.x"))
+
     (assertEq "action.notify targets notify_nathan with continue_on_error"
       { service = "notify.mobile_app_nphone_p10pro"; continue_on_error = true; }
       (let a = ha.action.notify "t" "m"; in {

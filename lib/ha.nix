@@ -426,21 +426,12 @@ let
       value_template = template;
     };
 
+    is_number = entity: template "{{ states('${entity}') | is_number }}";
+
   };
-in
 
-{
-
-  genId = genId;
-  notify_nathan = notify_nathan;
-  notify_all = notify_all;
-  sensor = sensor;
-  automation = automation;
-  automationOnOff = automationOnOff;
-  automationToggle = automationToggle;
-  action = action;
-  trigger = trigger;
-  condition = condition;
+  availability = entities:
+    "{{ ${lib.concatStringsSep " and " (map (e: "states('${e}') | is_number") entities)} }}";
 
   utility_meter = name: source: cycle: {
     "${name}_${cycle}" = {
@@ -448,4 +439,34 @@ in
       cycle = cycle;
     };
   };
+
+  # Generate multiple utility_meter entries for one source. Pass `null` in
+  # `cycles` for an uncycled (lifetime) meter keyed by `name`.
+  utility_meters = name: source: cycles:
+    builtins.listToAttrs (map (cycle:
+      if cycle == null then {
+        inherit name;
+        value = { inherit source; };
+      } else {
+        name = "${name}_${cycle}";
+        value = { inherit source cycle; };
+      }
+    ) cycles);
+in
+
+{
+
+  genId = genId;
+  notify_nathan = notify_nathan;
+  notify_all = notify_all;
+  availability = availability;
+  sensor = sensor;
+  automation = automation;
+  automationOnOff = automationOnOff;
+  automationToggle = automationToggle;
+  action = action;
+  trigger = trigger;
+  condition = condition;
+  utility_meter = utility_meter;
+  utility_meters = utility_meters;
 }

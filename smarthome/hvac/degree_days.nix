@@ -13,7 +13,7 @@
           {
             name = "degree_day_daily";
             unique_id = "degree_day_daily";
-            availability = "{{ states('sensor.outdoor_temperature_24h_avg') | is_number }}";
+            availability = ha.availability [ "sensor.outdoor_temperature_24h_avg" ];
             state = ''
               {% set regularized_temp = 18.0 %}
               {% set average_outside_temp = states('sensor.outdoor_temperature_24h_avg') | float %}
@@ -38,7 +38,7 @@
           {
             name = "gas_m3_per_degree_day";
             unique_id = "gas_m3_per_degree_day";
-            availability = "{{ states('sensor.gas_delivery_daily') | is_number and states('sensor.degree_day_daily') | is_number }}";
+            availability = ha.availability [ "sensor.gas_delivery_daily" "sensor.degree_day_daily" ];
             state = ''
               {% set gas_usage = states('sensor.gas_delivery_daily') | float %}
               {% set dd = states('sensor.degree_day_daily') | float %}
@@ -62,7 +62,7 @@
           {
             name = "gas_m3_per_degree_day_occupancy_adjusted";
             unique_id = "gas_m3_per_degree_day_occupancy_adjusted";
-            availability = "{{ states('sensor.gas_m3_per_degree_day') | is_number }}";
+            availability = ha.availability [ "sensor.gas_m3_per_degree_day" ];
             state = ''
               {% set gas_m3_per_degree_day = states('sensor.gas_m3_per_degree_day') | float %}
               {% set occupancy_rate = (1 + (states('sensor.occupancy_anyone_home_daily') | float(0)) / (1 + 24)) %}

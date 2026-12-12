@@ -70,6 +70,43 @@ let
   # Jinja expression: this month's share of the one-off credit, 0 once lapsed.
   welcomeCreditMonthly = c: ''
     (${toString c} / 12 if now() < as_local(as_datetime('${welcomeUntil}')) else 0)'';
+
+  mkTariffInput = extra: {
+    step = 0.001;
+    min = 0;
+    max = 2;
+    unit_of_measurement = "€/kWh";
+    mode = "box";
+  } // extra;
+
+  # Regulated electricity surcharges (c€/kWh incl. 6% BTW, post 2026-08-01).
+  # Shared between peak and offpeak so annual updates only happen once.
+  electricitySurcharges = {
+    wkkAndGreen = 1.582;
+    imewo = 5.54236;     # Imewo LS piekmeting: netgebruik + ODV + toeslagen
+    energiebijdrage = 0; # Abolished 2026-08-01
+    accijns = 4.876;     # Bijzondere accijns 48.76 €/MWh incl. BTW
+  };
+
+  mkElectricityKwhSensor = tier:
+    let
+      src = "input_number.electricity_cost_engie_drive_${tier}_kwh_energycomponent";
+    in
+    {
+      name = "electricity_cost_${tier}_kwh";
+      unique_id = "electricity_cost_${tier}_kwh";
+      unit_of_measurement = "€/kWh";
+      availability = ha.availability [ src ];
+      state = ''
+        {% set energycomponent = (states('${src}') | float) - ${welcomeDiscount welcome.electricity} %}
+        {% set wkk_and_greenenergy = (${toString electricitySurcharges.wkkAndGreen} / 100) %}
+        {% set imewo = (${toString electricitySurcharges.imewo} / 100) %}
+        {% set energiebijdrage = ${toString electricitySurcharges.energiebijdrage} %}
+        {% set accijns = (${toString electricitySurcharges.accijns} / 100) %}
+        {{ (energycomponent + wkk_and_greenenergy + imewo + energiebijdrage + accijns) | round(5) }}
+      '';
+      state_class = "measurement";
+    };
 in
 {
 
@@ -83,53 +120,12 @@ in
     # rate below has no `initial`: it is a regulated figure that changes on its
     # own schedule and is maintained by hand.
     input_number = {
-      gas_cost_engie_drive_kwh_energycomponent = {
-        initial = engie.gas / 100;
-        step = 0.001;
-        min = 0;
-        max = 2;
-        unit_of_measurement = "€/kWh";
-        mode = "box";
-      };
-      electricity_cost_engie_drive_peak_kwh_energycomponent = {
-        initial = engie.electricityPeak / 100;
-        step = 0.001;
-        min = 0;
-        max = 2;
-        unit_of_measurement = "€/kWh";
-        mode = "box";
-      };
-      electricity_cost_engie_drive_offpeak_kwh_energycomponent = {
-        initial = engie.electricityOffpeak / 100;
-        step = 0.001;
-        min = 0;
-        max = 2;
-        unit_of_measurement = "€/kWh";
-        mode = "box";
-      };
-      electricity_injection_engie_drive_peak_kwh = {
-        initial = engie.injectionPeak / 100;
-        step = 0.001;
-        min = 0;
-        max = 2;
-        unit_of_measurement = "€/kWh";
-        mode = "box";
-      };
-      electricity_injection_engie_drive_offpeak_kwh = {
-        initial = engie.injectionOffpeak / 100;
-        step = 0.001;
-        min = 0;
-        max = 2;
-        unit_of_measurement = "€/kWh";
-        mode = "box";
-      };
-      electricity_injection_creg_kwh = {
-        step = 0.001;
-        min = 0;
-        max = 2;
-        unit_of_measurement = "€/kWh";
-        mode = "box";
-      };
+      gas_cost_engie_drive_kwh_energycomponent = mkTariffInput { initial = engie.gas / 100; };
+      electricity_cost_engie_drive_peak_kwh_energycomponent = mkTariffInput { initial = engie.electricityPeak / 100; };
+      electricity_cost_engie_drive_offpeak_kwh_energycomponent = mkTariffInput { initial = engie.electricityOffpeak / 100; };
+      electricity_injection_engie_drive_peak_kwh = mkTariffInput { initial = engie.injectionPeak / 100; };
+      electricity_injection_engie_drive_offpeak_kwh = mkTariffInput { initial = engie.injectionOffpeak / 100; };
+      electricity_injection_creg_kwh = mkTariffInput { };
     };
 
     template = [  
@@ -139,6 +135,7 @@ in
             name = "gas_cost_kwh";
             unique_id = "gas_cost_kwh";
             unit_of_measurement = "€/kWh";
+            availability = ha.availability [ "input_number.gas_cost_engie_drive_kwh_energycomponent" "sensor.gas_delivery_yearly" ];
             # Fluvius Imewo 2026 net + federal (post 2026-08-01). All c€/€ incl. 6% BTW.
             # VNR: FI ELEK/GAS 2026; federal accijns reform abolishes energiebijdrage from Aug 2026.
             state = ''
@@ -166,6 +163,7 @@ in
             name = "gas_cost_m3";
             unique_id = "gas_cost_m3";
             unit_of_measurement = "€/m³";
+            availability = ha.availability [ "sensor.gas_cost_kwh" ];
             state = "{{ ( states('sensor.gas_cost_kwh') | float ) * 11.5822997166}}";
             state_class = "measurement";
           }
@@ -173,6 +171,7 @@ in
             name = "gas_cost_monthly_fixed";
             unique_id = "gas_cost_monthly_fixed";
             unit_of_measurement = "€";
+            availability = ha.availability [ "sensor.gas_delivery_yearly" ];
             state = ''
               {% set gas_yearly = (states('sensor.gas_delivery_yearly') | float * 11.5822997166)  %}
               {% set engie = ${toString engie.gasFixedYear} %}
@@ -186,38 +185,9 @@ in
               {{ ((engie / 12) + (imewo / 12) + (databeheer / 12) - welcome_credit) | round(5) }}
             '';
             state_class = "measurement";
-          }           
-          {
-            name = "electricity_cost_peak_kwh";
-            unique_id = "electricity_cost_peak_kwh";
-            unit_of_measurement = "€/kWh";
-            state = ''
-              {% set energycomponent = (states('input_number.electricity_cost_engie_drive_peak_kwh_energycomponent') | float) - ${welcomeDiscount welcome.electricity} %}
-              {% set wkk_and_greenenergy = (1.582 / 100) %}
-              {# Imewo LS piekmeting: netgebruik + ODV + toeslagen, incl. BTW (same peak/offpeak) #}
-              {% set imewo = (5.54236 / 100) %}
-              {# Energiebijdrage abolished 2026-08-01 #}
-              {% set energiebijdrage = 0 %}
-              {# Bijzondere accijns 48.76 €/MWh incl. BTW (from 2026-08-01) #}
-              {% set accijns = (4.876 / 100) %}
-              {{ (energycomponent + wkk_and_greenenergy + imewo + energiebijdrage + accijns) | round(5) }}
-            '';
-            state_class = "measurement";
           }
-          {
-            name = "electricity_cost_offpeak_kwh";
-            unique_id = "electricity_cost_offpeak_kwh";
-            unit_of_measurement = "€/kWh";            
-            state = ''
-              {% set energycomponent = (states('input_number.electricity_cost_engie_drive_offpeak_kwh_energycomponent') | float) - ${welcomeDiscount welcome.electricity} %}
-              {% set wkk_and_greenenergy = (1.582 / 100) %}
-              {% set imewo = (5.54236 / 100) %}
-              {% set energiebijdrage = 0 %}
-              {% set accijns = (4.876 / 100) %}
-              {{ (energycomponent + wkk_and_greenenergy + imewo + energiebijdrage + accijns) | round(5) }}
-            '';
-            state_class = "measurement";
-          }
+          (mkElectricityKwhSensor "peak")
+          (mkElectricityKwhSensor "offpeak")
           {
             name = "electricity_cost_monthly_fixed";
             unique_id = "electricity_cost_monthly_fixed";

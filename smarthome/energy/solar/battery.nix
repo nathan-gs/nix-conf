@@ -127,21 +127,9 @@ let
     })
   ];
 
-  mkUtilityMeters = { base, source }:
-    builtins.listToAttrs (map (cycle: {
-      name = "${base}_${cycle}";
-      value = { inherit source cycle; };
-    }) [ "hourly" "daily" "monthly" ]);
-
   batteryUtilityMeters =
-    (mkUtilityMeters {
-      base = ha.genId batteryHouseChargeTotal.name;
-      source = "sensor.${ha.genId batteryHouseChargeTotal.name}";
-    })
-    // (mkUtilityMeters {
-      base = ha.genId batteryHouseDischargeTotal.name;
-      source = "sensor.${ha.genId batteryHouseDischargeTotal.name}";
-    });
+    (ha.utility_meters (ha.genId batteryHouseChargeTotal.name) "sensor.${ha.genId batteryHouseChargeTotal.name}" [ "hourly" "daily" "monthly" ])
+    // (ha.utility_meters (ha.genId batteryHouseDischargeTotal.name) "sensor.${ha.genId batteryHouseDischargeTotal.name}" [ "hourly" "daily" "monthly" ]);
 in
 {
 
@@ -409,7 +397,7 @@ in
       (ha.automation "solar/battery/overdischarge.control" {
         triggers = [(ha.trigger.state "sensor.solar_battery_overdischargesoc_target")];
         conditions = [
-          (ha.condition.template "{{ states('sensor.solar_battery_overdischargesoc_target') | is_number }}")
+          (ha.condition.is_number "sensor.solar_battery_overdischargesoc_target")
         ];
         actions = [
           (ha.action.set_value "number.system_house_pv_overdischarge_soc" ''{{ states('sensor.solar_battery_overdischargesoc_target') | int }}'')

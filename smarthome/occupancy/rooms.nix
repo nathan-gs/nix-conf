@@ -18,15 +18,23 @@ let
       mode = "single";
     };
 
+  mkHomeAloneInUse = floor: room: {
+    name = "occupancy/home_alone/${room}/in_use";
+    unique_id = "occupancy_home_alone_${room}_in_use";
+    state = ''
+      {% set home_alone = (states.person | selectattr('state','eq','home') | list | count) == 1 %}
+      {% set in_use = states('input_boolean.${floor}_${room}_in_use') | bool(false) %}
+      {{ home_alone and in_use }}
+    '';
+    device_class = "occupancy";
+  };
+
 in
 {
 
   services.home-assistant.config = {
 
     template = [
-      {
-        sensor = [ ];
-      }
       {
         binary_sensor = [
           {
@@ -75,26 +83,8 @@ in
             state = ''{{ states('sensor.living_audio_input_format') in ['DTS 5.1'] }}'';
             delay_off = "00:00:45";
           }
-          {
-            name = "occupancy/home_alone/bureau/in_use";
-            unique_id = "occupancy_home_alone_bureau_in_use";
-            state = ''
-              {% set home_alone = (states.person | selectattr('state','eq','home') | list | count) == 1 %}
-              {% set in_use = states('input_boolean.floor0_bureau_in_use') | bool(false) %}
-              {{ home_alone and in_use }}
-            '';
-            device_class = "occupancy";
-          }
-          {
-            name = "occupancy/home_alone/nikolai/in_use";
-            unique_id = "occupancy_home_alone_nikolai_in_use";
-            state = ''
-              {% set home_alone = (states.person | selectattr('state','eq','home') | list | count) == 1 %}
-              {% set in_use = states('input_boolean.floor1_nikolai_in_use') | bool(false) %}
-              {{ home_alone and in_use }}
-            '';
-            device_class = "occupancy";
-          }
+          (mkHomeAloneInUse "floor0" "bureau")
+          (mkHomeAloneInUse "floor1" "nikolai")
         ];
       }
     ];

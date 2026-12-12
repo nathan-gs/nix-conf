@@ -72,13 +72,8 @@ in
     ];
 
     utility_meter =
-      (ha.utility_meter "system_network_router_orange_wan_received_gb" "sensor.system_network_router_orange_wan_received_gb" "monthly")
-      //
-      (ha.utility_meter "system_network_router_orange_wan_received_gb" "sensor.system_network_router_orange_wan_received_gb" "yearly")
-      //
-      (ha.utility_meter "system_network_router_orange_wan_sent_gb" "sensor.system_network_router_orange_wan_sent_gb" "monthly")
-      //
-      (ha.utility_meter "system_network_router_orange_wan_sent_gb" "sensor.system_network_router_orange_wan_sent_gb" "yearly");
+      (ha.utility_meters "system_network_router_orange_wan_received_gb" "sensor.system_network_router_orange_wan_received_gb" [ "monthly" "yearly" ])
+      // (ha.utility_meters "system_network_router_orange_wan_sent_gb" "sensor.system_network_router_orange_wan_sent_gb" [ "monthly" "yearly" ]);
 
     template = [
       {
