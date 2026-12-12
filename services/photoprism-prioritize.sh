@@ -17,33 +17,31 @@ function month_to_num() {
 }
 
 function ts() {
-  date_string=$(echo $1 | awk -v FPAT='\\[[^][]*]|"[^"]*"|\\S+' '{ print $4}')
+  date_string=$(printf '%s\n' "$1" | awk -v FPAT='\\[[^][]*]|"[^"]*"|\\S+' '{ print $4}')
   # Extract date components using awk
-  day=$(echo "$date_string" | awk -F'[][/: ]+' '{print $2}')
-  month=$(month_to_num $(echo "$date_string" | awk -F'[][/: ]+' '{print $3}'))
-  year=$(echo "$date_string" | awk -F'[][/: ]+' '{print $4}')
-  hour=$(echo "$date_string" | awk -F'[][/: ]+' '{print $5}')
-  minute=$(echo "$date_string" | awk -F'[][/: ]+' '{print $6}')
-  second=$(echo "$date_string" | awk -F'[][/: ]+' '{print $7}')
+  day=$(printf '%s\n' "$date_string" | awk -F'[][/: ]+' '{print $2}')
+  month=$(month_to_num "$(printf '%s\n' "$date_string" | awk -F'[][/: ]+' '{print $3}')")
+  year=$(printf '%s\n' "$date_string" | awk -F'[][/: ]+' '{print $4}')
+  hour=$(printf '%s\n' "$date_string" | awk -F'[][/: ]+' '{print $5}')
+  minute=$(printf '%s\n' "$date_string" | awk -F'[][/: ]+' '{print $6}')
+  second=$(printf '%s\n' "$date_string" | awk -F'[][/: ]+' '{print $7}')
 
   # Create a timestamp for the given date
   [ -z "$year" ] && echo 0 && return
   timestamp=$(date -d "$year-$month-$day $hour:$minute:$second" '+%s' 2>/dev/null)
-  echo ${timestamp:-0}
+  echo "${timestamp:-0}"
 }
 
 function ts_journal() {
   # Extract the time field from the log line
-  time_string=$(echo $1 | grep -o 'time="[^"]*"')
+  time_string=$(printf '%s\n' "$1" | grep -o 'time="[^"]*"' || true)
   # Remove the 'time="' prefix and '"' suffix
   clean_time=${time_string#time=\"}
   clean_time=${clean_time%\"}
-  # Format for date command: replace T with space and remove timezone
-  clean_time_formatted=$(echo "$clean_time" | sed 's/T/ /; s/+.*//')
-  # Convert to timestamp
-  [ -z "$clean_time_formatted" ] && echo 0 && return
-  timestamp=$(date -d "$clean_time_formatted" '+%s' 2>/dev/null)
-  echo ${timestamp:-0}
+  # Convert ISO-8601 timestamp (including timezone offset / Z) directly
+  [ -z "$clean_time" ] && echo 0 && return
+  timestamp=$(date -d "$clean_time" '+%s' 2>/dev/null)
+  echo "${timestamp:-0}"
 }
 
 function get_last_log() {

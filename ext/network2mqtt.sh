@@ -51,6 +51,7 @@ pub() {
   fi
 }
 
+PUBLISHED_COUNT=0
 publish_from_file() {
   local file="$1" empty="$2" count=0 topic payload
   while IFS=$'\t' read -r topic payload; do
@@ -61,19 +62,21 @@ publish_from_file() {
       pub "$topic" "$payload"
     fi
     count=$(( count + 1 ))
-  done < <(jq -r '.[] | [.topic, (.payload | tojson)] | @tsv' "$file")
-  echo "$count"
+  done < <(jq -r '.[] | "\(.topic)\t\(.payload | tojson)"' "$file")
+  PUBLISHED_COUNT="$count"
 }
 
 case "$MODE" in
   discovery)
     file="${N2M_DISCOVERY_FILE:?N2M_DISCOVERY_FILE is required for discovery mode}"
-    echo "published $(publish_from_file "$file" 0) discovery configs" >&2
+    publish_from_file "$file" 0
+    echo "published ${PUBLISHED_COUNT} discovery configs" >&2
     ;;
 
   purge)
     file="${N2M_DISCOVERY_FILE:?N2M_DISCOVERY_FILE is required for purge mode}"
-    echo "purged $(publish_from_file "$file" 1) discovery configs" >&2
+    publish_from_file "$file" 1
+    echo "purged ${PUBLISHED_COUNT} discovery configs" >&2
     echo "now run: systemctl start network2mqtt-discovery" >&2
     ;;
 
@@ -85,7 +88,7 @@ case "$MODE" in
     # All targets at once: the run takes as long as the slowest target, not
     # the sum. ping exits non-zero when nothing came back; that is a result
     # here, not an error, hence the `|| true`.
-    while IFS=$'\t' read -r name host _alert; do
+    while IFS=$'\t' read -r name host _alert || [[ -n "$name" ]]; do
       [[ -n "$name" ]] || continue
       ping -n -q -c "$COUNT" -i "$INTERVAL" -W 1 "$host" >"$work/$name" 2>&1 || true &
     done < "$TARGETS_FILE"
@@ -95,7 +98,7 @@ case "$MODE" in
     targets_total=0
     targets_reachable=0
 
-    while IFS=$'\t' read -r name host alert; do
+    while IFS=$'\t' read -r name host alert || [[ -n "$name" ]]; do
       [[ -n "$name" ]] || continue
       targets_total=$(( targets_total + 1 ))
       out="$work/$name"
@@ -108,6 +111,7 @@ case "$MODE" in
       sent="${sent:-$COUNT}"
       received="${received:-0}"
       loss=$(( (sent - received) * 100 / (sent > 0 ? sent : 1) ))
+      (( loss < 0 )) && loss=0
 
       reachable=false
       if (( received > 0 )); then
@@ -126,7 +130,7 @@ case "$MODE" in
           add="${name} (${host}) unreachable"
         elif (( loss >= LOSS_PROBLEM_PCT )); then
           add="${name} (${host}) ${loss}% packet loss"
-        elif [[ -n "$rtt_avg" ]] && (( ${rtt_avg%.*} >= RTT_PROBLEM_MS )); then
+        elif [[ -n "$rtt_avg" ]] && (( 10#${rtt_avg%.*} >= RTT_PROBLEM_MS )); then
           add="${name} (${host}) ${rtt_avg} ms average latency"
         else
           add=""

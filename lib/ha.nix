@@ -59,16 +59,17 @@ let
           ${builtins.concatStringsSep "," sensors}
         ]
         %}
-        {% set valid_values = values | select('!=','unknown') | select('!=','unavailable') | map('float') | list %}
         {% set valid_adjustments = [
           ${builtins.concatStringsSep "," (builtins.map (i: if i < builtins.length adjustments then toString (builtins.elemAt adjustments i) else "0.0") (builtins.genList (x: x) (builtins.length sensors)))}
         ]
         %}
-        {% if valid_values | length %}
-          {% set adjusted_values = namespace(values=[]) %}
-          {% for i in range(valid_values | length) %}
-            {% set adjusted_values.values = adjusted_values.values + [(valid_values[i] + (valid_adjustments[i] | float))] %}
-          {% endfor %}
+        {% set adjusted_values = namespace(values=[]) %}
+        {% for i in range(values | length) %}
+          {% if values[i] not in ['unknown', 'unavailable'] %}
+            {% set adjusted_values.values = adjusted_values.values + [((values[i] | float) + (valid_adjustments[i] | float))] %}
+          {% endif %}
+        {% endfor %}
+        {% if adjusted_values.values | length %}
           {{ (adjusted_values.values | sum / adjusted_values.values | length) | round(2) }}
         {% endif %}
       '';

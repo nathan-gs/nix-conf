@@ -49,6 +49,7 @@ pub() {
   fi
 }
 
+PUBLISHED_COUNT=0
 publish_from_file() {
   local file="$1" empty="$2" count=0 topic payload
   while IFS=$'\t' read -r topic payload; do
@@ -59,14 +60,15 @@ publish_from_file() {
       pub "$topic" "$payload"
     fi
     count=$(( count + 1 ))
-  done < <(jq -r '.[] | [.topic, (.payload | tojson)] | @tsv' "$file")
-  echo "$count"
+  done < <(jq -r '.[] | "\(.topic)\t\(.payload | tojson)"' "$file")
+  PUBLISHED_COUNT="$count"
 }
 
 case "$MODE" in
   discovery)
     file="${WG_DISCOVERY_FILE:?WG_DISCOVERY_FILE is required for discovery mode}"
-    echo "published $(publish_from_file "$file" 0) discovery configs" >&2
+    publish_from_file "$file" 0
+    echo "published ${PUBLISHED_COUNT} discovery configs" >&2
     ;;
 
   purge)
@@ -74,7 +76,8 @@ case "$MODE" in
     # HA UI alone just brings them back on the next broker reconnect. Clearing
     # the retained config is the only way; `discovery` recreates them.
     file="${WG_DISCOVERY_FILE:?WG_DISCOVERY_FILE is required for purge mode}"
-    echo "purged $(publish_from_file "$file" 1) discovery configs" >&2
+    publish_from_file "$file" 1
+    echo "purged ${PUBLISHED_COUNT} discovery configs" >&2
     echo "now run: systemctl start wireguard2mqtt-discovery" >&2
     ;;
 
@@ -130,7 +133,7 @@ case "$MODE" in
       live_allowed["$pubkey"]="$allowed"
     done < <(tail -n +2 <<<"$dump")
 
-    while IFS=$'\t' read -r pubkey name always_on; do
+    while IFS=$'\t' read -r pubkey name always_on || [[ -n "$pubkey" ]]; do
       [[ -n "$pubkey" ]] || continue
       peers_total=$(( peers_total + 1 ))
 

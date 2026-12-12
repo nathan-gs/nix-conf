@@ -20,9 +20,30 @@
       overlay = final: prev: { nixpkgs-unstable = import nixpkgs-unstable { inherit (prev.stdenv.hostPlatform) system; inherit (prev) config; }; };
       overlayModule = ({ config, pkgs, ... }: { nixpkgs.overlays = [ overlay ]; });
       platformModule = { nixpkgs.hostPlatform = "x86_64-linux"; };
+      pkgs = nixpkgs.legacyPackages.x86_64-linux;
+      mkScriptTest = name: script:
+        pkgs.runCommand "test-${name}" {
+          nativeBuildInputs = [ pkgs.bash pkgs.jq pkgs.gawk pkgs.gnused pkgs.gnugrep pkgs.coreutils ];
+        } ''
+          cp -r ${self} src
+          chmod -R u+w src
+          bash src/tests/${script}
+          touch $out
+        '';
 
     in
     {
+      checks.x86_64-linux = {
+        ha-lib = pkgs.runCommand "test-ha-lib" { } ''
+          echo ${pkgs.lib.escapeShellArg (import ./tests/test-ha-lib.nix { lib = nixpkgs.lib; })}
+          touch $out
+        '';
+        network2mqtt = mkScriptTest "network2mqtt" "test-network2mqtt.sh";
+        wireguard2mqtt = mkScriptTest "wireguard2mqtt" "test-wireguard2mqtt.sh";
+        blocky-stats2mqtt = mkScriptTest "blocky-stats2mqtt" "test-blocky-stats2mqtt.sh";
+        server-health2mqtt = mkScriptTest "server-health2mqtt" "test-server-health2mqtt.sh";
+        photoprism-prioritize = mkScriptTest "photoprism-prioritize" "test-photoprism-prioritize.sh";
+      };
 
       nixosConfigurations = {
         nhtpc = nixpkgs.lib.nixosSystem {

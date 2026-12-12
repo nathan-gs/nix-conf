@@ -48,6 +48,7 @@ pub() {
   fi
 }
 
+PUBLISHED_COUNT=0
 publish_from_file() {
   local file="$1" empty="$2" count=0 topic payload
   while IFS=$'\t' read -r topic payload; do
@@ -58,14 +59,15 @@ publish_from_file() {
       pub "$topic" "$payload"
     fi
     count=$(( count + 1 ))
-  done < <(jq -r '.[] | [.topic, (.payload | tojson)] | @tsv' "$file")
-  echo "$count"
+  done < <(jq -r '.[] | "\(.topic)\t\(.payload | tojson)"' "$file")
+  PUBLISHED_COUNT="$count"
 }
 
 case "$MODE" in
   discovery)
     file="${BS_DISCOVERY_FILE:?BS_DISCOVERY_FILE is required for discovery mode}"
-    echo "published $(publish_from_file "$file" 0) discovery configs" >&2
+    publish_from_file "$file" 0
+    echo "published ${PUBLISHED_COUNT} discovery configs" >&2
     ;;
 
   purge)
@@ -73,7 +75,8 @@ case "$MODE" in
     # HA UI alone just brings them back on the next broker reconnect. Clearing
     # the retained config is the only way; `discovery` recreates them.
     file="${BS_DISCOVERY_FILE:?BS_DISCOVERY_FILE is required for purge mode}"
-    echo "purged $(publish_from_file "$file" 1) discovery configs" >&2
+    publish_from_file "$file" 1
+    echo "purged ${PUBLISHED_COUNT} discovery configs" >&2
     echo "now run: systemctl start blocky-stats2mqtt-discovery" >&2
     ;;
 
@@ -240,6 +243,7 @@ case "$MODE" in
     if (( refresh_epoch > 0 )); then
       refresh_iso="$(date -u -d "@${refresh_epoch}" +%Y-%m-%dT%H:%M:%S+00:00)"
       age_hours=$(( ( $(date +%s) - refresh_epoch ) / 3600 ))
+      (( age_hours < 0 )) && age_hours=0
       if (( age_hours > LIST_MAX_AGE_HOURS )); then
         add_problem "blocklists last refreshed ${age_hours}h ago"
       fi
@@ -308,7 +312,7 @@ case "$MODE" in
     # root flash, and it is the only record left if the broker is unreachable.
     echo "blocky query stats (last hour): cached=${d_cached} uncached=${d_resolved} blocked=${d_blocked} no-internet-devices=${d_devices_without_internet_blocked}"
 
-    if [[ "${BS_DRY_RUN:-0}" != "1" ]]; then
+    if [[ "${BS_DRY_RUN:-0}" != "1" && "$PUB_FAILURES" -eq 0 ]]; then
       mkdir -p "$(dirname "$STATE")"
       # prev_uncached keeps its old name so an existing state file from the
       # journal-only version carries over instead of reporting one bogus hour.

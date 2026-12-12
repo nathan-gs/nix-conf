@@ -80,13 +80,13 @@ publish_disk_metrics() {
   local key topic payload
   while IFS=$'\t' read -r key topic payload; do
     [[ -n "$topic" ]] || continue
-    if [[ "$(jq -r --arg k "$key" '.[$k] // null' <<<"$record")" == "null" ]]; then
+    if [[ "$(jq -r --arg k "$key" 'if .[$k] == null then "null" else "present" end' <<<"$record")" == "null" ]]; then
       pub "$topic" ""
     else
       pub "$topic" "$payload"
     fi
   done < <(jq -r --arg l "$label" \
-    '.[] | select(.label == $l) | [.key, .topic, (.payload | tojson)] | @tsv' \
+    '.[] | select(.label == $l) | "\(.key)\t\(.topic)\t\(.payload | tojson)"' \
     "$SH_DISK_METRICS_FILE")
 }
 
@@ -187,11 +187,15 @@ cpu_temp() {
     [[ -n "$t" ]] && { printf '%s' "$t"; return; }
   done
   # Fall back to the x86 package thermal zone.
-  local z
+  local z v
   for z in /sys/class/thermal/thermal_zone*; do
     [[ -r "$z/type" && -r "$z/temp" ]] || continue
     if [[ "$(cat "$z/type")" == "x86_pkg_temp" ]]; then
-      printf '%s' "$(( $(cat "$z/temp") / 1000 ))"
+      v="$(cat "$z/temp" 2>/dev/null)" || continue
+      [[ "$v" =~ ^-?[0-9]+$ ]] || continue
+      v=$(( v / 1000 ))
+      plausible_temp "$v" || continue
+      printf '%s' "$v"
       return
     fi
   done
@@ -216,11 +220,15 @@ chipset_temp() {
         ;;
     esac
   done
-  local z
+  local z v
   for z in /sys/class/thermal/thermal_zone*; do
     [[ -r "$z/type" && -r "$z/temp" ]] || continue
     if [[ "$(cat "$z/type")" == "acpitz" ]]; then
-      printf '%s' "$(( $(cat "$z/temp") / 1000 ))"
+      v="$(cat "$z/temp" 2>/dev/null)" || continue
+      [[ "$v" =~ ^-?[0-9]+$ ]] || continue
+      v=$(( v / 1000 ))
+      plausible_temp "$v" || continue
+      printf '%s' "$v"
       return
     fi
   done
@@ -499,7 +507,7 @@ collect_disk() {
       protocol: (.device.protocol // null),
       rotation_rate: (.rotation_rate // null),
       capacity_b: (.user_capacity.bytes // .nvme_total_capacity // null),
-      smart_ok: (.smart_status.passed // null),
+      smart_ok: .smart_status.passed,
       temperature_c: (.temperature.current // .nvme_smart_health_information_log.temperature // null),
       power_on_hours: (.power_on_time.hours // .nvme_smart_health_information_log.power_on_hours // null),
       power_cycles: (.power_cycle_count // .nvme_smart_health_information_log.power_cycles // null),
@@ -742,7 +750,7 @@ case "$MODE" in
       [[ -n "$topic" ]] || continue
       pub "$topic" "$payload"
       count=$(( count + 1 ))
-    done < <(jq -r '.[] | [.topic, (.payload | tojson)] | @tsv' "$file")
+    done < <(jq -r '.[] | "\(.topic)\t\(.payload | tojson)"' "$file")
     echo "published ${count} discovery configs" >&2
     ;;
   host)
