@@ -286,8 +286,8 @@ in
       network = "notice";
       bus = "error";
       update = "error";
-      other = "info";
-      all = "info";
+      other = "error";
+      all = "error";
     };
     extraArguments = [
       "--latency=100"

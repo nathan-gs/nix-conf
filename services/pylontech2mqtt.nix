@@ -48,6 +48,11 @@
       SystemCallArchitectures = "native";
       UMask = "0077";
       Type = "oneshot";
+      # Silence routine pack/alarm JSON dumps (errors go to stderr) and 5-min
+      # systemd lifecycle chatter while keeping stderr visible.
+      StandardOutput = "null";
+      LogLevelMax = "warning";
+      SyslogLevel = "warning";
     };
   };
 

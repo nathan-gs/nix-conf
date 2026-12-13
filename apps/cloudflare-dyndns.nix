@@ -47,20 +47,29 @@ in
       serviceConfig = {
         DynamicUser = "yes";
         StateDirectory = "cloudflare-dyndns";
+        # Suppress systemd's 5-min Starting/Finished chatter while keeping
+        # explicit IP-change messages and errors (lifted to warning).
+        LogLevelMax = "warning";
+        SyslogLevel = "warning";
       };
       script = ''
         set -euo pipefail
 
         cacheFile="$STATE_DIRECTORY/last-ip"
-        currentIp="$(${pkgs.curl}/bin/curl -L --silent -H'Content-Type:text/plain' https://api.ipify.org)"
+        currentIp="$(${pkgs.curl}/bin/curl -L --silent --show-error --fail -H'Content-Type:text/plain' https://api.ipify.org)"
 
-        if [ -f "$cacheFile" ] && [ "$(cat "$cacheFile")" = "$currentIp" ]; then
-          echo "IP unchanged ($currentIp), skipping Cloudflare update"
-          exit 0
+        oldIp=""
+        if [ -f "$cacheFile" ]; then
+          oldIp="$(cat "$cacheFile")"
+          if [ "$oldIp" = "$currentIp" ]; then
+            exit 0
+          fi
         fi
 
         ${pkgs.curl}/bin/curl \
         --silent \
+        --show-error \
+        --fail \
         -o /dev/null \
         -X PUT \
         https://api.cloudflare.com/client/v4/zones/${cfg.zoneId}/dns_records/${cfg.recordId} \
@@ -76,6 +85,7 @@ in
                 }"
 
         echo "$currentIp" > "$cacheFile"
+        echo "IP changed (''${oldIp:-none} -> $currentIp), updated Cloudflare DNS for ${cfg.recordName}"
       '';
       startAt = cfg.schedule;
     };

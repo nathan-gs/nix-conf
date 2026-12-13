@@ -86,6 +86,22 @@ in
   systemd.timers.matomo-archive-processing.timerConfig.OnCalendar =
     lib.mkForce "*:0/5";
 
+  # Silence routine INFO lines (~45 lines every 5 min) and systemd lifecycle
+  # chatter, while keeping WARNING/ERROR/PHP output and non-zero exit codes.
+  systemd.services.matomo-archive-processing.serviceConfig = {
+    ExecStart = lib.mkForce [
+      ""
+      "${pkgs.writeShellScript "matomo-archive-quiet" ''
+        set -euo pipefail
+        ${config.services.matomo.package}/bin/matomo-console core:archive \
+          --url=https://${matomoDomain} \
+          | ${pkgs.gawk}/bin/awk '!/^INFO[[:space:]]+\[/' >&2
+      ''}"
+    ];
+    LogLevelMax = "warning";
+    SyslogLevel = "warning";
+  };
+
   # Increase PHP memory limit for Matomo archive processing
   # Default 128M causes empty responses on week/month/year report archiving
   services.phpfpm.pools.matomo.phpOptions.memory_limit = "512M";

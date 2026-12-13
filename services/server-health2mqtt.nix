@@ -620,7 +620,10 @@ let
       RestrictSUIDSGID = true;
       MemoryDenyWriteExecute = true;
       SystemCallArchitectures = "native";
-    } // lib.optionalAttrs quiet { LogLevelMax = "warning"; };
+    } // lib.optionalAttrs quiet {
+      LogLevelMax = "warning";
+      SyslogLevel = "warning";
+    };
   };
 in
 {

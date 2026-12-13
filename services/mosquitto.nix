@@ -2,6 +2,9 @@
 {
   services.mosquitto = {
     enable = true;
+    # Suppress routine connect/disconnect chatter from short-lived *2mqtt
+    # mosquitto_pub calls; auth failures, warnings and errors are still logged.
+    settings.connection_messages = false;
     listeners = 
     [
       {

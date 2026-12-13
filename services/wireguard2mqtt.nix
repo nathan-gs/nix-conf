@@ -222,13 +222,10 @@ let
   discoveryFile = pkgs.writeText "wireguard2mqtt-discovery.json"
     (builtins.toJSON (ifaceEntities ++ lib.concatMap peerEntities wgPeers));
 
-  # Deliberately no LogLevelMax here, unlike server-health2mqtt's frequent
-  # timer. That setting exists there to stop a 5-minute timer dribbling journal
-  # writes onto root flash — but this script prints nothing at all on success,
-  # so there is no dribble to suppress, and the first release of this unit
-  # failed every run with its "awk: command not found" swallowed by exactly
-  # that setting. Silence on success, loud on failure.
-  mkUnit = { description, mode }: {
+  # quiet: suppress systemd's 5-min Starting/Finished lifecycle chatter while
+  # lifting the script's own output/stderr to warning via SyslogLevel so
+  # failures are never swallowed (same pattern as network2mqtt.nix).
+  mkUnit = { description, mode, quiet ? false }: {
     inherit description;
     # gawk and gnugrep are listed even though systemd appends a small default
     # path of its own: relying on that suffix is how the first version of this
@@ -273,6 +270,9 @@ let
       RestrictSUIDSGID = true;
       MemoryDenyWriteExecute = true;
       SystemCallArchitectures = "native";
+    } // lib.optionalAttrs quiet {
+      LogLevelMax = "warning";
+      SyslogLevel = "warning";
     };
   };
 in
@@ -354,6 +354,7 @@ in
       (mkUnit {
         description = "wireguard2mqtt: peer state to MQTT";
         mode = "state";
+        quiet = true;
       })
       {
         after = [ "wireguard-${cfg.interface}.service" "mosquitto.service" ];
