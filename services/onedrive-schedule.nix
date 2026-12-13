@@ -1,5 +1,15 @@
 { config, lib, pkgs, ... }:
-
+let
+  onedriveCommon = import ./onedrive-common.nix { inherit pkgs lib; };
+  startScript = onedriveCommon.mkStartScript {
+    name = "onedrive-nnas";
+    mode = "--sync";
+    extraConfig = ''
+      download_only = "true"
+      force_session_upload = "false"
+    '';
+  };
+in
 {
   # Scheduled oneshot sync for low-power backup hosts (nnas).
   # Avoids a permanent --monitor process burning CPU/RAM on Atom + SMR.
@@ -13,9 +23,9 @@
     path = [ pkgs.openssl ];
     serviceConfig = {
       Type = "oneshot";
-      # --sync: one full pass then exit (download_only set in confdir).
+      # --sync: one full pass then exit (download_only set in managed config).
       # Not --synchronize: onedrive 2.5.12 (NixOS 26.11) rejects that old alias.
-      ExecStart = "${pkgs.onedrive}/bin/onedrive --sync --confdir=/var/lib/onedrive/onedrive_nathan_personal";
+      ExecStart = "${startScript}";
       User = "nathan";
       Nice = 15;
       IOSchedulingClass = "idle";

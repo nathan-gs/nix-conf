@@ -1,5 +1,15 @@
 { config, lib, pkgs, ... }:
-
+let
+  onedriveCommon = import ./onedrive-common.nix { inherit pkgs lib; };
+  startScript = onedriveCommon.mkStartScript {
+    name = "onedrive-nhtpc";
+    mode = "--monitor";
+    extraConfig = ''
+      webhook_enabled = "true"
+      webhook_public_url = "https://onedrive.nathan.gs/webhooks/onedrive"
+    '';
+  };
+in
 {
   # Continuous monitor (interactive / primary sync host).
   # nnas uses services/onedrive-schedule.nix instead.
@@ -12,7 +22,7 @@
     };
     path = [ pkgs.openssl ];
     serviceConfig = {
-      ExecStart = "${pkgs.onedrive}/bin/onedrive --monitor --confdir=/var/lib/onedrive/onedrive_nathan_personal";
+      ExecStart = "${startScript}";
       User = "nathan";
       Restart = "on-failure";
       RestartSec = "60s";
