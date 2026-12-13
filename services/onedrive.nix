@@ -1,13 +1,12 @@
 { config, lib, pkgs, ... }:
 let
   onedriveCommon = import ./onedrive-common.nix { inherit pkgs lib; };
+  # WebSocket push notifications are enabled by default in onedrive 2.5
+  # (disable_websocket_support = false) when webhooks are not configured, so no
+  # public nginx vhost or ACME cert is needed for instant remote sync.
   startScript = onedriveCommon.mkStartScript {
     name = "onedrive-nhtpc";
     mode = "--monitor";
-    extraConfig = ''
-      webhook_enabled = "true"
-      webhook_public_url = "https://onedrive.nathan.gs/webhooks/onedrive"
-    '';
   };
 in
 {
@@ -32,36 +31,5 @@ in
     };
     environment.SSL_CERT_FILE = "/etc/ssl/certs/ca-bundle.crt";
     wantedBy = [ "multi-user.target" ];
-  };
-
-  # DNS-01 ACME so renewals stay reliable behind Cloudflare's orange-cloud proxy.
-  security.acme.certs."onedrive.nathan.gs" = {
-    group = "nginx";
-    dnsProvider = "cloudflare";
-    environmentFile = pkgs.writeText "acme-onedrive-cloudflare-env" ''
-      CLOUDFLARE_EMAIL=${config.secrets.cloudflare.authEmail}
-      CLOUDFLARE_API_KEY=${config.secrets.cloudflare.authKey}
-    '';
-  };
-
-  # Webhook for live sync — only imported on nhtpc (not nnas).
-  services.nginx.virtualHosts."onedrive.nathan.gs" = {
-    forceSSL = true;
-    useACMEHost = "onedrive.nathan.gs";
-    # Only accept traffic arriving via Cloudflare (or LAN/WireGuard) so
-    # direct WAN-IP hits cannot bypass Cloudflare WAF.
-    extraConfig = ''
-      if ($cf_or_trusted = 0) { return 444; }
-    '';
-    locations."/webhooks/onedrive" = {
-      proxyPass = "http://127.0.0.1:8888";
-      proxyWebsockets = true;
-      extraConfig = ''
-        proxy_ssl_server_name on;
-      '';
-    };
-    locations."/" = {
-      extraConfig = "deny all;";
-    };
   };
 }
