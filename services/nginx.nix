@@ -222,6 +222,7 @@ in
 
   environment.etc."fail2ban/filter.d/nginx-http-auth-custom.conf".source = ./fail2ban/nginx-http-auth-custom.conf;
   environment.etc."fail2ban/filter.d/nginx-forbidden-custom.conf".source = ./fail2ban/nginx-forbidden-custom.conf;
+  environment.etc."fail2ban/filter.d/nginx-404-custom.conf".source = ./fail2ban/nginx-404-custom.conf;
 
   services.fail2ban.jails = {
     nginx-http-auth-custom = {
@@ -246,6 +247,23 @@ in
         filter = "nginx-forbidden-custom";
         maxretry = 3;
         findtime = 3600;
+        bantime = 3600;
+        action = "%(action_)s\n         nginx-deny[name=%(__name__)s]";
+      };
+    };
+
+    # Wordlist/path scanners generating repeated 404s on public vhosts (e.g.
+    # t.nathan.gs). Ignores routine browser auto-requests (favicon, robots,
+    # apple-touch-icon, manifests, .well-known). Uses file backend since nginx
+    # writes access logs to /var/log/nginx/access.log rather than journald.
+    nginx-404-custom = {
+      settings = {
+        enabled = true;
+        filter = "nginx-404-custom";
+        backend = "auto";
+        logpath = "/var/log/nginx/access.log";
+        maxretry = 5;
+        findtime = 180;
         bantime = 3600;
         action = "%(action_)s\n         nginx-deny[name=%(__name__)s]";
       };
