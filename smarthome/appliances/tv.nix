@@ -27,9 +27,12 @@
       ++ (ha.automationOnOff "floor0/living/media/sonos"
       {
         triggersOn = [
-          (ha.trigger.on "binary_sensor.floor0_living_appletv_woonkamer")          
+          (ha.trigger.on "binary_sensor.floor0_living_appletv_woonkamer")
+          (ha.trigger.at "10:30:00")
+          (ha.trigger.at "20:30:00")
         ];
         conditionsOn = [
+          (ha.condition.on "binary_sensor.floor0_living_appletv_woonkamer")
           (ha.condition.template "{{ (now().strftime('%H:%M') >= '10:30' and now().strftime('%H:%M') <= '17:30') or now().strftime('%H:%M') >= '20:30' }}")
         ];
         triggersOff = [

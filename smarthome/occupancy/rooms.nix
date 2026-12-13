@@ -3,12 +3,13 @@
 let
   rooms = import ../rooms.nix;
 
-  automateRoomUse = { floor, room, triggers, action, extraActions ? [ ] }:
+  automateRoomUse = { floor, room, triggers, conditions ? [ ], action, extraActions ? [ ] }:
     {
       id = "${floor}_${room}_in_use_turn_${action}";
       alias = "${floor}/${room}/in_use.turn_${action}";
       trigger = [
       ] ++ triggers;
+      condition = conditions;
       action = [
         {
           service = "input_boolean.turn_${action}";
@@ -17,6 +18,30 @@ let
       ] ++ extraActions;
       mode = "single";
     };
+
+  livingInUseOnTemplate = ''
+    {% set is_night = is_state('binary_sensor.calendar_night', 'on') %}
+    {% set is_weekend_morning_and_lunch = is_state('binary_sensor.calendar_weekend_morning_and_lunch', 'on') %}
+    {% set is_weekend_afternoon = is_state('binary_sensor.calendar_weekend_afternoon', 'on') %}
+    {% set is_weekday_day = is_state('binary_sensor.calendar_weekday_day', 'on') %}
+    {% set in_use_by_flaptop = is_state('binary_sensor.floor0_living_in_use_by_flaptop', 'on') %}
+    {% set is_tv_on = is_state('binary_sensor.floor0_living_appletv_woonkamer', 'on') %}
+    {% set is_femke_home = is_state('person.femke', 'home') %}
+    {% set is_anybody_home = is_state('binary_sensor.anyone_home', 'on') %}
+    {% if is_tv_on %}
+      true
+    {% elif is_weekend_morning_and_lunch %}
+      {{ is_anybody_home }}
+    {% elif is_weekend_afternoon %}
+      {{ is_femke_home }}
+    {% elif is_weekday_day %}
+      {{ is_tv_on or in_use_by_flaptop }}
+    {% elif is_night %}
+      false
+    {% else %}
+      false
+    {% endif %}
+  '';
 
   mkHomeAloneInUse = floor: room: {
     name = "occupancy/home_alone/${room}/in_use";
@@ -350,34 +375,18 @@ in
         automateRoomUse {
           floor = "floor0";
           room = "living";
-          triggers = [   
+          triggers = [
             {
               platform = "template";
-              value_template = ''
-                {% set is_night = is_state('binary_sensor.calendar_night', 'on') %}
-                {% set is_weekend_morning_and_lunch = is_state('binary_sensor.calendar_weekend_morning_and_lunch', 'on') %}
-                {% set is_weekend_afternoon = is_state('binary_sensor.calendar_weekend_afternoon', 'on') %}
-                {% set is_night = is_state('binary_sensor.calendar_night', 'on') %}
-                {% set is_weekday_day = is_state('binary_sensor.calendar_weekday_day', 'on') %}
-                {% set in_use_by_flaptop = is_state('binary_sensor.floor0_living_in_use_by_flaptop', 'on') %}
-                {% set is_tv_on = is_state('binary_sensor.floor0_living_appletv_woonkamer', 'on') %}
-                {% set is_femke_home = is_state('person.femke', 'home') %}
-                {% set is_anybody_home = is_state('binary_sensor.anyone_home', 'on') %}
-                {% if is_tv_on %}
-                  true                
-                {% elif is_weekend_morning_and_lunch %}
-                  {{ is_anybody_home }}
-                {% elif is_weekend_afternoon %}
-                  {{ is_femke_home }}
-                {% elif is_weekday_day %}
-                  {{ is_tv_on or in_use_by_flaptop }}
-                {% elif is_night %}
-                  false
-                {% else %}
-                  false
-                {% endif %}
-              '';
+              value_template = livingInUseOnTemplate;
             }
+            {
+              platform = "homeassistant";
+              event = "start";
+            }
+          ];
+          conditions = [
+            (ha.condition.template livingInUseOnTemplate)
           ];
           action = "on";
         }
