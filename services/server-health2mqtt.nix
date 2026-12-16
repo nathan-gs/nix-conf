@@ -336,14 +336,19 @@ let
     (mkEntity {
       component = "binary_sensor";
       path = "${prefix}.reboot_required";
-      label = "Reboot required";
+      label = "Reboot pending";
       topic = hostTopic;
       valueTemplate = "{{ 'ON' if value_json.reboot_required else 'OFF' }}";
       extra = hostExpire // {
-        device_class = "problem";
+        # `update` (not `problem`): a pending kernel reboot is informational,
+        # not a server fault, and must not match servers.nix's problem
+        # aggregator or mask real faults.
+        device_class = "update";
         payload_on = "ON";
         payload_off = "OFF";
         icon = "mdi:restart-alert";
+        json_attributes_topic = hostTopic;
+        json_attributes_template = "{{ {'reason': value_json.reboot_reason | default(none), 'booted_kernel': value_json.booted_kernel | default(none), 'current_kernel': value_json.current_kernel | default(none)} | tojson }}";
       };
     })
     (mkProblem { path = "${prefix}.problem"; topic = hostTopic; })

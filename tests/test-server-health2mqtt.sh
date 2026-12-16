@@ -155,6 +155,18 @@ EOF
 } > "${MOCK_BIN}/btrfs"
 chmod +x "${MOCK_BIN}/btrfs"
 
+{ printf '#!%s\n' "$BASH"; cat <<'EOF'
+exit 0
+EOF
+} > "${MOCK_BIN}/sleep"
+chmod +x "${MOCK_BIN}/sleep"
+
+{ printf '#!%s\n' "$BASH"; cat <<'EOF'
+exit 0
+EOF
+} > "${MOCK_BIN}/systemctl"
+chmod +x "${MOCK_BIN}/systemctl"
+
 echo "=== test-server-health2mqtt.sh ==="
 
 DISK_METRICS="${TMP}/disk-metrics.json"
@@ -248,6 +260,88 @@ if jq -e '.value_template == "{{ \"ok\" }}"' <<<"$sh_disc" >/dev/null 2>&1; then
 else
   fail "discovery JSON corrupted: ${sh_disc}"
 fi
+
+# 4. Host mode: reboot_required detection and non-problem behavior
+run_host_case() {
+  local sysdir="$1"
+  : > "$PUB_LOG"
+  PATH="${MOCK_BIN}:${PATH}" \
+    MOCK_PUB_LOG="$PUB_LOG" \
+    SH_HOST="nhtpc" \
+    SH_TOPIC_PREFIX="system/network/server/nhtpc" \
+    SH_SYSTEM_DIR="$sysdir" \
+    SH_CPU_TEMP_WARN_C="999" \
+    SH_FS_WARN_PCT="101" \
+    bash "$SCRIPT" host 2>/dev/null
+  awk -F'\t' '$1=="system/network/server/nhtpc/host"{print $2}' "$PUB_LOG"
+}
+
+STORE="${TMP}/store"
+mkdir -p \
+  "${STORE}/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-linux-6.18.66" \
+  "${STORE}/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb-linux-6.18.67" \
+  "${STORE}/cccccccccccccccccccccccccccccccc-linux-6.18.67" \
+  "${STORE}/dddddddddddddddddddddddddddddddd-linux-6.18.66-modules" \
+  "${STORE}/eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee-linux-6.18.67-modules" \
+  "${STORE}/ffffffffffffffffffffffffffffffff-initrd-1" \
+  "${STORE}/11111111111111111111111111111111-initrd-2"
+touch \
+  "${STORE}/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-linux-6.18.66/bzImage" \
+  "${STORE}/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb-linux-6.18.67/bzImage" \
+  "${STORE}/cccccccccccccccccccccccccccccccc-linux-6.18.67/bzImage" \
+  "${STORE}/ffffffffffffffffffffffffffffffff-initrd-1/initrd" \
+  "${STORE}/11111111111111111111111111111111-initrd-2/initrd"
+
+SYS_SAME="${TMP}/sys-same"
+mkdir -p "${SYS_SAME}/booted-system" "${SYS_SAME}/current-system"
+ln -s "${STORE}/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-linux-6.18.66/bzImage" "${SYS_SAME}/booted-system/kernel"
+ln -s "${STORE}/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-linux-6.18.66/bzImage" "${SYS_SAME}/current-system/kernel"
+ln -s "${STORE}/dddddddddddddddddddddddddddddddd-linux-6.18.66-modules" "${SYS_SAME}/booted-system/kernel-modules"
+ln -s "${STORE}/dddddddddddddddddddddddddddddddd-linux-6.18.66-modules" "${SYS_SAME}/current-system/kernel-modules"
+ln -s "${STORE}/ffffffffffffffffffffffffffffffff-initrd-1/initrd" "${SYS_SAME}/booted-system/initrd"
+ln -s "${STORE}/11111111111111111111111111111111-initrd-2/initrd" "${SYS_SAME}/current-system/initrd"
+
+host_initrd_only="$(run_host_case "$SYS_SAME")"
+assert_eq "initrd-only change does not require reboot" "false" "$(jq -r '.reboot_required' <<<"$host_initrd_only")"
+assert_eq "initrd-only change has null reboot_reason" "null" "$(jq -r '.reboot_reason' <<<"$host_initrd_only")"
+assert_eq "initrd-only change reports booted_kernel" "6.18.66" "$(jq -r '.booted_kernel' <<<"$host_initrd_only")"
+assert_eq "initrd-only change has 0 problems" "0" "$(jq -r '.problem_count' <<<"$host_initrd_only")"
+
+SYS_KVER="${TMP}/sys-kver"
+mkdir -p "${SYS_KVER}/booted-system" "${SYS_KVER}/current-system"
+ln -s "${STORE}/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-linux-6.18.66/bzImage" "${SYS_KVER}/booted-system/kernel"
+ln -s "${STORE}/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb-linux-6.18.67/bzImage" "${SYS_KVER}/current-system/kernel"
+ln -s "${STORE}/dddddddddddddddddddddddddddddddd-linux-6.18.66-modules" "${SYS_KVER}/booted-system/kernel-modules"
+ln -s "${STORE}/eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee-linux-6.18.67-modules" "${SYS_KVER}/current-system/kernel-modules"
+
+host_kver="$(run_host_case "$SYS_KVER")"
+assert_eq "kernel version bump sets reboot_required" "true" "$(jq -r '.reboot_required' <<<"$host_kver")"
+assert_eq "kernel version bump sets reboot_reason with versions" "kernel 6.18.66 → 6.18.67" "$(jq -r '.reboot_reason' <<<"$host_kver")"
+assert_eq "kernel version bump reports booted_kernel" "6.18.66" "$(jq -r '.booted_kernel' <<<"$host_kver")"
+assert_eq "kernel version bump reports current_kernel" "6.18.67" "$(jq -r '.current_kernel' <<<"$host_kver")"
+assert_eq "kernel version bump does NOT raise a problem" "0" "$(jq -r '.problem_count' <<<"$host_kver")"
+
+SYS_KREBUILD="${TMP}/sys-krebuild"
+mkdir -p "${SYS_KREBUILD}/booted-system" "${SYS_KREBUILD}/current-system"
+ln -s "${STORE}/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb-linux-6.18.67/bzImage" "${SYS_KREBUILD}/booted-system/kernel"
+ln -s "${STORE}/cccccccccccccccccccccccccccccccc-linux-6.18.67/bzImage" "${SYS_KREBUILD}/current-system/kernel"
+
+host_krebuild="$(run_host_case "$SYS_KREBUILD")"
+assert_eq "same-version kernel rebuild sets reboot_required" "true" "$(jq -r '.reboot_required' <<<"$host_krebuild")"
+assert_eq "same-version kernel rebuild sets rebuilt reason" "kernel rebuilt (6.18.67)" "$(jq -r '.reboot_reason' <<<"$host_krebuild")"
+assert_eq "same-version kernel rebuild does NOT raise a problem" "0" "$(jq -r '.problem_count' <<<"$host_krebuild")"
+
+SYS_KMOD="${TMP}/sys-kmod"
+mkdir -p "${SYS_KMOD}/booted-system" "${SYS_KMOD}/current-system"
+ln -s "${STORE}/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-linux-6.18.66/bzImage" "${SYS_KMOD}/booted-system/kernel"
+ln -s "${STORE}/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-linux-6.18.66/bzImage" "${SYS_KMOD}/current-system/kernel"
+ln -s "${STORE}/dddddddddddddddddddddddddddddddd-linux-6.18.66-modules" "${SYS_KMOD}/booted-system/kernel-modules"
+ln -s "${STORE}/eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee-linux-6.18.67-modules" "${SYS_KMOD}/current-system/kernel-modules"
+
+host_kmod="$(run_host_case "$SYS_KMOD")"
+assert_eq "kernel-modules-only change sets reboot_required" "true" "$(jq -r '.reboot_required' <<<"$host_kmod")"
+assert_eq "kernel-modules-only change sets modules reason" "kernel modules changed" "$(jq -r '.reboot_reason' <<<"$host_kmod")"
+assert_eq "kernel-modules-only change does NOT raise a problem" "0" "$(jq -r '.problem_count' <<<"$host_kmod")"
 
 echo "server-health2mqtt: $(( TESTS - FAILURES ))/${TESTS} passed"
 (( FAILURES == 0 ))

@@ -77,7 +77,10 @@ views:
             name: Failed units
           - type: tile
             entity: binary_sensor.system_network_server_nhtpc_reboot_required
-            name: Reboot required
+            name: Reboot pending
+            state_content:
+              - state
+              - reason
           # Filesystem-wide, not per-volume: every volume is a subvolume of the
           # same multi-device filesystem.
           - type: heading
@@ -178,7 +181,10 @@ views:
             name: Failed units
           - type: tile
             entity: binary_sensor.system_network_server_nnas_reboot_required
-            name: Reboot required
+            name: Reboot pending
+            state_content:
+              - state
+              - reason
           - type: heading
             heading: Btrfs
             heading_style: subtitle

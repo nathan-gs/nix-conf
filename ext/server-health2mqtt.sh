@@ -58,6 +58,7 @@ PURGE_WAIT="${SH_PURGE_WAIT:-10}"
 # a declared baseline instead. See serverHealth2mqtt.baseline* options.
 BASELINE_BTRFS_ERRORS="${SH_BASELINE_BTRFS_ERRORS:-0}"
 BASELINE_REALLOCATED="${SH_BASELINE_REALLOCATED:-}"
+SYSTEM_DIR="${SH_SYSTEM_DIR:-/run}"
 
 # Register a disk's metric entities from what it actually reported.
 #
@@ -257,6 +258,17 @@ cpu_usage() {
     }'
 }
 
+# Extract the kernel version from a Nix store kernel path, e.g.
+# /nix/store/<hash>-linux-6.18.66/bzImage -> 6.18.66.
+kernel_version_from_path() {
+  local p="$1"
+  [[ -n "$p" ]] || return 0
+  local dir="${p%/*}"
+  dir="${dir##*/}"
+  dir="${dir#*-}"
+  printf '%s' "${dir#linux-}"
+}
+
 # ── mode: host ───────────────────────────────────────────────────────────────
 # /proc + /sys + /run only. No disk is touched.
 collect_host() {
@@ -322,20 +334,43 @@ collect_host() {
     problems+="failed units: ${failed_names}"$'\n'
   fi
 
-  # NixOS idiom: the booted system's kernel/initrd differ from the current
-  # system's after a switch that changed them. /run is tmpfs — free to read.
+  # NixOS idiom: compare the booted system against the current system.
+  # /run is tmpfs — free to read.
+  #
+  # Deliberately excludes `initrd`: initrd is only read by the bootloader at
+  # boot, so an initrd-only rebuild has no effect on the running system.
+  #
+  # Deliberately NOT added to `problems`: a routine kernel update is not a
+  # server fault, and adding it to `problems` would both page on every nightly
+  # auto-upgrade kernel bump and keep servers_problem pinned ON (masking real
+  # faults). NixOS carries no local CVE metadata to distinguish security kernel
+  # bumps from routine ones, so pending reboots are surfaced as an informational
+  # update sensor on the dashboard with the exact reason/versions instead.
   local reboot_required=false
-  if [[ -e /run/booted-system && -e /run/current-system ]]; then
-    local b c
-    for part in kernel initrd kernel-modules; do
-      b="$(readlink -f "/run/booted-system/$part" 2>/dev/null || true)"
-      c="$(readlink -f "/run/current-system/$part" 2>/dev/null || true)"
-      if [[ -n "$b" && -n "$c" && "$b" != "$c" ]]; then
-        reboot_required=true
+  local reboot_reason=""
+  local booted_kernel="" current_kernel=""
+  if [[ -e "${SYSTEM_DIR}/booted-system" && -e "${SYSTEM_DIR}/current-system" ]]; then
+    local bk ck bm cm
+    bk="$(readlink -f "${SYSTEM_DIR}/booted-system/kernel" 2>/dev/null || true)"
+    ck="$(readlink -f "${SYSTEM_DIR}/current-system/kernel" 2>/dev/null || true)"
+    bm="$(readlink -f "${SYSTEM_DIR}/booted-system/kernel-modules" 2>/dev/null || true)"
+    cm="$(readlink -f "${SYSTEM_DIR}/current-system/kernel-modules" 2>/dev/null || true)"
+    booted_kernel="$(kernel_version_from_path "$bk")"
+    current_kernel="$(kernel_version_from_path "$ck")"
+    if [[ -n "$bk" && -n "$ck" && "$bk" != "$ck" ]]; then
+      reboot_required=true
+      if [[ -n "$booted_kernel" && -n "$current_kernel" && "$booted_kernel" != "$current_kernel" ]]; then
+        reboot_reason="kernel ${booted_kernel} → ${current_kernel}"
+      elif [[ -n "$current_kernel" ]]; then
+        reboot_reason="kernel rebuilt (${current_kernel})"
+      else
+        reboot_reason="kernel changed"
       fi
-    done
+    elif [[ -n "$bm" && -n "$cm" && "$bm" != "$cm" ]]; then
+      reboot_required=true
+      reboot_reason="kernel modules changed"
+    fi
   fi
-  [[ "$reboot_required" == true ]] && problems+="reboot required (kernel changed)"$'\n'
 
   jq -n -c \
     --argjson ts "$NOW" \
@@ -359,6 +394,9 @@ collect_host() {
     --argjson failed_units "$failed_count" \
     --arg failed_unit_names "$failed_names" \
     --argjson reboot_required "$reboot_required" \
+    --arg reboot_reason "$reboot_reason" \
+    --arg booted_kernel "$booted_kernel" \
+    --arg current_kernel "$current_kernel" \
     --argjson problems "$(problems_json "$problems")" \
     '{ts:$ts, host:$host, uptime_s:$uptime_s, load1:$load1, load5:$load5,
       load15:$load15, cpu_count:$cpu_count,
@@ -371,6 +409,9 @@ collect_host() {
       root_inodes_free_pct:$root_inodes_free_pct,
       failed_units:$failed_units, failed_unit_names:$failed_unit_names,
       reboot_required:$reboot_required,
+      reboot_reason:(if $reboot_reason == "" then null else $reboot_reason end),
+      booted_kernel:(if $booted_kernel == "" then null else $booted_kernel end),
+      current_kernel:(if $current_kernel == "" then null else $current_kernel end),
       problems:$problems, problem_count:($problems|length)}'
 }
 

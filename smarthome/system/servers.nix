@@ -47,6 +47,7 @@ let
          | selectattr('entity_id','search','^binary_sensor\\.system_network_(server_|blocky_|wireguard_|latency_)')
          | selectattr('attributes.device_class','defined')
          | selectattr('attributes.device_class','eq','problem')
+         | rejectattr('entity_id','search','_reboot_required$')
          | list %}
   '';
 
