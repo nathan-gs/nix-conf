@@ -80,7 +80,18 @@ in
 
     utility_meter =
       (ha.utility_meters "system_network_router_orange_wan_received_gb" "sensor.system_network_router_orange_wan_received_gb" [ "monthly" "yearly" ])
-      // (ha.utility_meters "system_network_router_orange_wan_sent_gb" "sensor.system_network_router_orange_wan_sent_gb" [ "monthly" "yearly" ]);
+      // (ha.utility_meters "system_network_router_orange_wan_sent_gb" "sensor.system_network_router_orange_wan_sent_gb" [ "monthly" "yearly" ])
+      // {
+        # Lifetime monotonic counters (no reset cycle): snapshot the 30-day
+        # rolling GB sensors and accumulate only positive deltas, ignoring
+        # hourly :00 roll-offs and modem reboots.
+        system_network_router_orange_wan_received_gb_total = {
+          source = "sensor.system_network_router_orange_wan_received_gb";
+        };
+        system_network_router_orange_wan_sent_gb_total = {
+          source = "sensor.system_network_router_orange_wan_sent_gb";
+        };
+      };
 
     template = [
       {

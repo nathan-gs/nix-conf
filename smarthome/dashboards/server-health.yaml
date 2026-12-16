@@ -736,11 +736,11 @@ views:
             entity: sensor.system_network_router_orange_wan_sent_gb_monthly
             name: Month up
           - type: tile
-            entity: sensor.system_network_router_orange_wan_received_gb
-            name: 30d down
+            entity: sensor.system_network_router_orange_wan_received_gb_total
+            name: Total down
           - type: tile
-            entity: sensor.system_network_router_orange_wan_sent_gb
-            name: 30d up
+            entity: sensor.system_network_router_orange_wan_sent_gb_total
+            name: Total up
           - type: tile
             entity: sensor.system_network_system_network_router_orange_wan_errors_received
             name: Errors in
