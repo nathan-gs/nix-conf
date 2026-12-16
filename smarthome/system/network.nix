@@ -5,19 +5,26 @@
 # services/blocky.nix and services/wireguard2mqtt.nix shape theirs.
 #
 # The modem's overview/devStat endpoint (woody6402/techniclor_cga#4) reports
-# 64-bit cumulative WAN byte totals — unlike dig_interface's WANStats.Bytes*
-# counters, which are 32-bit and clamp at 2**32-1 (~4.3 GB).
+# 64-bit WAN byte totals — unlike dig_interface's WANStats.Bytes* counters,
+# which are 32-bit and clamp at 2**32-1 (~4.3 GB).
+#
+# Caveat: overview/devStat is a *rolling 30-day window*, not a monotonic
+# counter since boot. At the top of each hour (:00), the modem evicts the
+# traffic bucket from 30 days earlier, so `wan_received_gb` / `wan_sent_gb`
+# step downward whenever an active hour ages out. Because of those hourly
+# roll-offs, the monthly/yearly `utility_meter` totals below are approximate
+# (they systematically under-count slightly during :00 roll-off ticks where
+# evicted bytes offset or exceed that minute's new traffic).
 #
 # From those two raw byte counters we derive:
-#  1. GB-scaled totals (`wan_received_gb` / `wan_sent_gb`), with device_class
-#     data_size so HA still offers per-entity unit conversion in the UI.
-#  2. Monthly and yearly GB totals (`wan_received_gb_monthly`/`_yearly`,
-#     `wan_sent_gb_monthly`/`_yearly`) via `ha.utility_meter` (survives modem
-#     reboots).
+#  1. GB-scaled 30-day rolling totals (`wan_received_gb` / `wan_sent_gb`), with
+#     device_class data_size so HA still offers per-entity unit conversion.
+#  2. Approximate monthly and yearly GB totals (`wan_received_gb_monthly`/
+#     `_yearly`, `wan_sent_gb_monthly`/`_yearly`) via `ha.utility_meters`.
 #  3. Average downstream/upstream throughput in Mbit/s (`wan_downstream_mbps` /
 #     `wan_upstream_mbps`) via HA's `derivative` platform (Δbytes / Δt over each
-#     poll window), converted to Mbit/s and guarded against negative spikes when
-#     the modem reboots and resets its counters.
+#     poll window), converted to Mbit/s and guarded against negative spikes on
+#     :00 roll-offs and modem reboots.
 { config, lib, pkgs, ha, ... }:
 let
   # The modem entity ids genuinely repeat the prefix: the integration slugifies

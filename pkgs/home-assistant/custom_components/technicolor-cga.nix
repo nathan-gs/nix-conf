@@ -2,20 +2,19 @@
 
 buildHomeAssistantComponent rec {
 
-  owner = "nathan-gs";
+  owner = "woody6402";
   domain = "technicolor_cga";
-  version = "0.9.6b1-throughput";
+  version = "0.9.6b3";
 
-  # Pinned to our fork's wan-throughput branch (on top of upstream 0.9.6b1),
-  # which exposes the 64-bit WAN traffic totals (ThrptDnload/ThrptUpload) from
-  # overview/devStat so totals don't clamp at 2**32-1 (~4.3 GB). Submitted
-  # upstream as woody6402/techniclor_cga#4 — repoint back to woody6402 once
-  # merged.
+  # Back on upstream: our 64-bit overview/devStat WAN byte counters
+  # (woody6402/techniclor_cga#4) are included in 0.9.6b2/0.9.6b3, which also
+  # adds compact HTTP DEBUG logging, excludes hostTbl from Recorder, and stops
+  # requesting unsupported MACAddressRT/WanAddressMode fields.
   src = fetchFromGitHub {
-    owner = "nathan-gs";
+    owner = "woody6402";
     repo = "techniclor_cga";              # note: upstream repo name is misspelled
-    rev = "bb5a447bbe564353c1779d33d2e0240fa8c25ad3";
-    hash = "sha256-O0baKKRohBKYpAB7Br9MZj4P85D7t2lunTzHw3om3go=";
+    rev = version;
+    hash = "sha256-bUTyJRalg5n76n9akFezaS6JOhxSU+3vdqAO8fTrx+o=";
   };
 
   # manifest declares no requirements, but the code imports `requests`
