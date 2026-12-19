@@ -64,7 +64,8 @@ let
     energy_demand_remaining = appliance: condition: template: {
       name = "electricity/demand_management/${appliance}.energy_remaining";
       unique_id = genId "electricity/demand_management/${appliance}.energy_remaining";
-      device_class = "energy";
+      device_class = "energy_storage";
+      state_class = "measurement";
       state = ''
         {% if ${condition} %}
           ${template}

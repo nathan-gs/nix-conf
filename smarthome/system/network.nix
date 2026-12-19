@@ -101,10 +101,11 @@ in
             unique_id = "system_network_router_orange_wan_received_gb";
             unit_of_measurement = "GB";
             device_class = "data_size";
-            # The modem's own counters reset when it reboots, so this is a
-            # total_increasing for the same reason the WireGuard peer counters
-            # are — not a monotonic lifetime total.
-            state_class = "total_increasing";
+            # Rolling 30-day window that steps downward at :00 when old buckets
+            # age out, so this is a measurement rather than total_increasing
+            # (total_increasing logs recorder warnings on every roll-off; the
+            # utility_meter entities above provide monotonic total_increasing).
+            state_class = "measurement";
             icon = "mdi:download";
             availability = sourceAvailable wanRx;
             state = scaleToGb wanRx;
@@ -114,7 +115,7 @@ in
             unique_id = "system_network_router_orange_wan_sent_gb";
             unit_of_measurement = "GB";
             device_class = "data_size";
-            state_class = "total_increasing";
+            state_class = "measurement";
             icon = "mdi:upload";
             availability = sourceAvailable wanTx;
             state = scaleToGb wanTx;

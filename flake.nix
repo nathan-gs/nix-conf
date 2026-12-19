@@ -38,6 +38,13 @@
           echo ${pkgs.lib.escapeShellArg (import ./tests/test-ha-lib.nix { lib = nixpkgs.lib; })}
           touch $out
         '';
+        ha-state-class = pkgs.runCommand "test-ha-state-class" { } ''
+          echo ${pkgs.lib.escapeShellArg (import ./tests/test-ha-state-class.nix {
+            lib = nixpkgs.lib;
+            haConfig = self.nixosConfigurations.nhtpc.config.services.home-assistant.config;
+          })}
+          touch $out
+        '';
         solar-forecast =
           let
             ha = import ./lib/ha.nix { lib = nixpkgs.lib; };

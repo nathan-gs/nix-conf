@@ -18,6 +18,7 @@
             unique_id = "electricity_solar_power";
             state = "{{ states('sensor.system_house_pv_total_pv_power') | float(0) }}";
             unit_of_measurement = "W";
+            device_class = "power";
             state_class = "measurement";
           }
         ];

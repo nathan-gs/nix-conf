@@ -147,6 +147,7 @@ in
           value_template = "{{ value_json.data.current }}";
           unit_of_measurement = "°C";
           device_class = "temperature";
+          state_class = "measurement";
           icon = "mdi:thermometer-lines";
         }
       ];

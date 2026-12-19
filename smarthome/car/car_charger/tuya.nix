@@ -131,6 +131,8 @@
             name = "system/car_charger/audi_soc";
             unique_id = "system_car_charger_audi_soc";
             unit_of_measurement = "%";
+            device_class = "battery";
+            state_class = "measurement";
             icon = "mdi:battery-unknown";
             state = ''
               {% set raw = states('sensor.car_audi_a6_battery') %}

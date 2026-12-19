@@ -23,6 +23,14 @@ else
   FAILED=$(( FAILED + 1 ))
 fi
 
+echo "=== test-ha-state-class.nix ==="
+if nix eval --impure --expr "let flake = builtins.getFlake \"${REPO_ROOT}\"; in import ${REPO_ROOT}/tests/test-ha-state-class.nix { lib = flake.inputs.nixpkgs.lib; haConfig = flake.nixosConfigurations.nhtpc.config.services.home-assistant.config; }" >/dev/null; then
+  echo "  PASS: HA state_class tests"
+else
+  echo "  FAIL: HA state_class tests" >&2
+  FAILED=$(( FAILED + 1 ))
+fi
+
 echo "=== test-solar-forecast ==="
 if nix build --no-link "${REPO_ROOT}#checks.x86_64-linux.solar-forecast"; then
   echo "  PASS: solar-forecast tests"

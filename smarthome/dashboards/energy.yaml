@@ -795,9 +795,10 @@ views:
         name: day
         stroke_width: 4
         transform: return x * 1000;
-        group_by:
-          duration: 1d
-          func: max
+        statistics:
+          type: max
+          period: day
+          align: start
         show:
           datalabels: false
           extremas: true
@@ -806,9 +807,10 @@ views:
         type: line
         name: monthly
         transform: return x * 1000;
-        group_by:
-          duration: 15m
-          func: last
+        statistics:
+          type: max
+          period: day
+          align: start
         show:
           datalabels: false
           extremas: false
@@ -829,14 +831,15 @@ views:
           opposite: false
           name: Gas
       series:
-      - entity: sensor.gas_delivery_hourly
+      - entity: sensor.gas_delivery_daily
         unit: m3
         type: column
         name: gasverbruik
         color: '#EF810E'
-        group_by:
-          func: max
-          duration: 1d
+        statistics:
+          type: state
+          period: day
+          align: start
         show:
           datalabels: false
           extremas: false
@@ -870,9 +873,11 @@ views:
       - entity: sensor.degree_day_daily
         name: Degree Day
         type: line
-        group_by:
-          func: last
-          duration: 1d
+        offset: '+1d'
+        statistics:
+          type: mean
+          period: day
+          align: start
         stroke_width: 2
         show:
           header_color_threshold: true
@@ -881,8 +886,10 @@ views:
         name: Gas m3 per DD
         type: line
         color: black
-        group_by:
-          func: last
-          duration: 1d
+        offset: '+1d'
+        statistics:
+          type: mean
+          period: day
+          align: start
         stroke_width: 2
         yaxis_id: gas_per_dd

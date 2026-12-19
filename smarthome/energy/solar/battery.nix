@@ -24,6 +24,7 @@ let
          and states('sensor.system_house_pv_battery_current_direction') not in ['unknown', 'unavailable', 'none'] }}
     '';
     unit_of_measurement = "W";
+    device_class = "power";
     state_class = "measurement";
     # HA suppresses state_changed events when the new state+attributes
     # exactly match the old ones — even on a periodic trigger re-render.
@@ -334,6 +335,7 @@ in
             unique_id = "solar_battery_night_car_floor";
             unit_of_measurement = "%";
             device_class = "battery";
+            state_class = "measurement";
             state = ''
               {% set soc = states('sensor.system_house_pv_battery_soc') | int(20) %}
               {% set target_kw = (states('sensor.electricity_capacity_cap') | float(2.5)) - 0.1 %}

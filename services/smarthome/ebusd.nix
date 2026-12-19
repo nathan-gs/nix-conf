@@ -61,18 +61,39 @@ let
   # sets device_class energy; HA rejects energy+min and drops the whole
   # discovery config, so the entity was never created. Pin it to duration.
   #
-  # DeactivationsTemplimiter (d.60 STL cutoff count) and PrEnergyCountHc1/Hwc1
-  # (unitless predictive-maintenance counters) match "temp" and "energy" in
-  # mqtt-hassio.cfg, which gives them device_class temperature/energy with no
-  # unit and logs 3 warnings on every HA startup. Pin them to unitless
-  # total_increasing counters with no device_class.
+  # DeactivationsTemplimiter (d.60 STL cutoff count), DeactivationsIFC (d.61
+  # ignition lockout count), PrEnergyCountHc1/Hwc1 (unitless predictive-
+  # maintenance counters), and TempDiffBlock/TempDiffFailure/TempGradientFailure
+  # (cutoff/blocking counts whose upstream CSV mistakenly set unit °C) are pinned
+  # to unitless total_increasing counters with no device_class.
+  #
+  # HoursTillService counts *down* to maintenance, so override the stock
+  # "hours|,h$" -> total_increasing rule to measurement.
+  #
+  # Live operating metrics (ModulationDesired, FanSpeed, TargetFanSpeed,
+  # PrimaryCircuitFlowrate, RemainingBoilerblocktime, Storageloadpump,
+  # HwcWaterflow, HwcWaterflowMax) have no matching stock rule in mqtt-hassio.cfg
+  # and therefore fell through to `sensor,, =` with no state_class (no LTS).
   mqttHassioCfg = pkgs.runCommand "ebusd-mqtt-hassio.cfg" { } ''
     awk '
       $0 == "type_switch-number =" {
         print
         print "    sensor,,measurement = ^PumpPowervalue,$"
         print "    sensor,duration,measurement = ^PumpEnergySaveCalculatedTimeMonitorvalue,min$"
+        print "    sensor,,measurement = ^HoursTillServicevalue,h$"
+        print "    sensor,,measurement = ^ModulationDesiredvalue,%%$"
+        print "    sensor,,measurement = ^FanSpeedvalue,rpm$"
+        print "    sensor,,measurement = ^TargetFanSpeedvalue,rpm$"
+        print "    sensor,,measurement = ^PrimaryCircuitFlowratevalue,l/min$"
+        print "    sensor,duration,measurement = ^RemainingBoilerblocktimevalue,min$"
+        print "    sensor,,measurement = ^Storageloadpumpvalue,%%$"
+        print "    sensor,,measurement = ^HwcWaterflowvalue,$"
+        print "    sensor,,measurement = ^HwcWaterflowMaxvalue,$"
         print "    sensor,,total_increasing = ^DeactivationsTemplimitervalue,$"
+        print "    sensor,,total_increasing = ^DeactivationsIFCvalue,$"
+        print "    sensor,,total_increasing = ^TempDiffBlockvalue,$"
+        print "    sensor,,total_increasing = ^TempDiffFailurevalue,$"
+        print "    sensor,,total_increasing = ^TempGradientFailurevalue,$"
         print "    sensor,,total_increasing = ^PrEnergyCountHc1value,$"
         print "    sensor,,total_increasing = ^PrEnergyCountHwc1value,$"
         found = 1

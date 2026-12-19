@@ -288,7 +288,10 @@
             AND sm.entity_id NOT LIKE 'fan.%'
             AND sm.entity_id NOT LIKE 'climate.%'
             AND sm.entity_id NOT LIKE 'vacuum.%'
-            AND sm.entity_id NOT LIKE 'media_player.%');
+            AND sm.entity_id NOT LIKE 'media_player.%')
+        -- Keep 30d for the cold-band Itho offset input (statistics sensor uses max_age: 30d)
+        AND NOT (sm.entity_id = 'sensor.itho_wtw_inlet_temperature_correction_cold'
+            AND s.last_updated_ts >= UNIX_TIMESTAMP(DATE_SUB(NOW(), INTERVAL 30 DAY)));
         
       -- Delete from statistics_short_term table (older than 60 days)
       DELETE FROM statistics_short_term

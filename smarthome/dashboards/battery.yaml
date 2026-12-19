@@ -407,15 +407,17 @@ views:
               - entity: sensor.pylontech_us5000_pack_2_cell_imbalance
                 name: US5000
                 type: column
-                group_by:
-                  func: max
-                  duration: 1d
+                statistics:
+                  type: max
+                  period: day
+                  align: start
               - entity: sensor.pylontech_us3000c_pack_3_cell_imbalance
                 name: US3000C
                 type: column
-                group_by:
-                  func: max
-                  duration: 1d
+                statistics:
+                  type: max
+                  period: day
+                  align: start
 
           - type: custom:apexcharts-card
             grid_options:

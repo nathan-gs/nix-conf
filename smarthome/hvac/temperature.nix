@@ -22,6 +22,7 @@ in
               {{ ((b * alpha) / (a - alpha)) | round(2) }}
             '';
             unit_of_measurement = "°C";
+            device_class = "temperature";
             icon = "mdi:water-percent";
             state_class = "measurement";
           }
@@ -37,6 +38,7 @@ in
               {{ ((b * alpha) / (a - alpha)) | round(2) }}
             '';
             unit_of_measurement = "°C";
+            device_class = "temperature";
             icon = "mdi:water-percent";
             state_class = "measurement";
           }

@@ -17,6 +17,7 @@
               {% endif %}
             '';
             icon = "mdi:brightness-6";
+            state_class = "measurement";
           }
         ];
       }

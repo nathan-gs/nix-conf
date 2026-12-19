@@ -1614,6 +1614,8 @@ views:
     cards:
     - type: custom:apexcharts-card
       graph_span: 1 month
+      span:
+        end: day
       header:
         show: true
         title: Gasverbruik laatste maand
@@ -1630,14 +1632,17 @@ views:
         type: column
         name: gasverbruik
         color: '#EF810E'
-        group_by:
-          func: max
-          duration: 1d
+        statistics:
+          type: state
+          period: day
+          align: start
         show:
           datalabels: false
           extremas: false
     - type: custom:apexcharts-card
       graph_span: 1 month
+      span:
+        end: day
       show:
         last_updated: true
       yaxis:
@@ -1662,21 +1667,29 @@ views:
       header:
         show: true
         title: Degree Days
+      # These sensors trigger at 23:59:xx (smarthome/hvac/degree_days.nix), so
+      # day N's computed value is held throughout day N+1 and lands in day N+1's
+      # daily LTS bucket. `offset: '+1d'` shifts it back onto day N so it aligns
+      # with Gasverbruik above.
       series:
       - entity: sensor.gas_m3_per_degree_day
         name: Gas m3 per DD
         type: line
-        group_by:
-          func: last
-          duration: 1d
+        offset: '+1d'
+        statistics:
+          type: mean
+          period: day
+          align: start
         stroke_width: 2
         yaxis_id: gas_per_dd
       - entity: sensor.degree_day_daily
         name: Degree Day
         type: column
-        group_by:
-          func: last
-          duration: 1d
+        offset: '+1d'
+        statistics:
+          type: mean
+          period: day
+          align: start
         stroke_width: 2
         show:
           header_color_threshold: true
@@ -1684,9 +1697,11 @@ views:
       - entity: sensor.gas_m3_per_degree_day_occupancy_adjusted
         name: Adjusted
         type: line
-        group_by:
-          func: last
-          duration: 1d
+        offset: '+1d'
+        statistics:
+          type: mean
+          period: day
+          align: start
         stroke_width: 2
         yaxis_id: gas_per_dd
   # Compare a month with the same month a year earlier. The monthly mean of the

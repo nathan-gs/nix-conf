@@ -13,10 +13,10 @@ let
       inherit name;
       unique_id = name;
       unit_of_measurement = "kWh";
+      device_class = "energy";
+      state_class = if suffix == "" then "total" else "total_increasing";
       availability = ha.availability [ peak offpeak ];
       state = "{{ (states('${peak}') | float) + (states('${offpeak}') | float) }}";
-    } // lib.optionalAttrs (suffix == "") {
-      state_class = "total";
     };
 in
 {
@@ -56,6 +56,7 @@ in
               unique_id = "electricity_grid_consumed_power";
               state = "{{ states('sensor.dsmr_reading_electricity_currently_delivered') | float(0) * 1000 }}";
               unit_of_measurement = "W";
+              device_class = "power";
               attributes.workaround = ''{{ now().minute }}'';
               state_class = "measurement";
             }
@@ -64,6 +65,7 @@ in
               unique_id = "electricity_grid_returned_power";
               state = "{{ states('sensor.dsmr_reading_electricity_currently_returned') | float(0) * 1000 }}";
               unit_of_measurement = "W";
+              device_class = "power";
               attributes.workaround = ''{{ now().minute }}'';
               state_class = "measurement";
             }
@@ -72,6 +74,7 @@ in
               unique_id = "electricity_total_power";
               state = "{{ states('sensor.system_house_pv_household_load_power') | float(0) }}";
               unit_of_measurement = "W";
+              device_class = "power";
               attributes.workaround = ''{{ now().minute }}'';
               state_class = "measurement";
             }
