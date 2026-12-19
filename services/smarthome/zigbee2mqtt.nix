@@ -35,6 +35,9 @@ in
       };
       advanced = {
         channel = 25;
+        # CC2652P (ZBDongle-P, Z-Stack 20250321) defaults to 5 dBm; 9 dBm
+        # improves reach without creating asymmetric links with battery sensors.
+        transmit_power = 9;
         network_key = config.secrets.zigbee2mqtt.networkKey;
         log_output = [ "console" ];
         log_level = "warning";
