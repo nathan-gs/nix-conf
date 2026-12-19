@@ -171,6 +171,24 @@ views:
 
               A drift of more than a few points means the BMS coulomb counters
               need a full absorb to re-zero (see Rebalance).
+          - type: button
+            entity: input_boolean.solar_battery_charge_offpeak
+            name: Charge offpeak
+            icon: mdi:battery-clock
+            tap_action:
+              action: toggle
+          - type: button
+            name: Charge now
+            icon: mdi:battery-charging
+            tap_action:
+              action: perform-action
+              perform_action: automation.trigger
+              target:
+                entity_id: automation.solar_battery_charge
+              data:
+                skip_condition: true
+              confirmation:
+                text: Start grid-charging the battery now (1.2 kW)?
 
       # ---- column 2: BMS alarm + rebalance -----------------------------------
       - type: grid
