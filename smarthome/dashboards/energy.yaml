@@ -97,6 +97,12 @@ views:
           entities:
           - entity: sensor.openweathermap_condition
           - entity: weather.sxw
+        - type: entities
+          entities:
+          - entity: sensor.electricity_grid_consumed_power_mean_15m
+          - entity: sensor.electricity_delivery_power_15m_estimated
+          - entity: sensor.electricity_delivery_power_15m
+          - entity: binary_sensor.electricity_high_usage
       - type: vertical-stack
         cards:
         - type: entities
@@ -153,55 +159,6 @@ views:
             name: Forecast.Solar today (raw)
           - entity: sensor.energy_production_tomorrow
             name: Forecast.Solar tomorrow (raw)
-        - type: horizontal-stack
-          cards:
-          - show_name: true
-            show_icon: true
-            type: button
-            tap_action:
-              action: toggle
-            entity: input_boolean.solar_battery_charge_offpeak
-            icon_height: 15px
-            name: Charge Offpeak
-          - show_name: true
-            show_icon: true
-            type: button
-            tap_action:
-              action: call-service
-              service: automation.trigger
-              target:
-                entity_id: automation.solar_battery_charge
-              data:
-                skip_condition: true
-            icon_height: 15px
-            name: Charge Now
-            show_state: false
-            icon: mdi:battery
-          - show_name: true
-            show_icon: true
-            type: button
-            tap_action:
-              action: call-service
-              service: automation.trigger
-              target:
-                entity_id: automation.solar_battery_pylontech_rebalance_run
-            icon_height: 15px
-            name: Rebalance pack
-            show_state: true
-            entity: input_boolean.solar_battery_rebalance_active
-            icon: mdi:battery-sync
-          - show_name: true
-            show_icon: true
-            type: button
-            tap_action:
-              action: call-service
-              service: automation.trigger
-              target:
-                entity_id: automation.solar_battery_pylontech_rebalance_cancel
-            icon_height: 15px
-            name: Cancel rebalance
-            show_state: false
-            icon: mdi:battery-remove
         - type: entities
           entities:
           - entity: sensor.system_house_pv_pv_power_1
@@ -209,12 +166,55 @@ views:
           - entity: sensor.system_house_pv_battery_soc
           - entity: number.system_house_pv_overdischarge_soc
           - entity: sensor.electricity_solar_power_mean_15m
-        - type: entities
-          entities:
-          - entity: sensor.electricity_grid_consumed_power_mean_15m
-          - entity: sensor.electricity_delivery_power_15m_estimated
-          - entity: sensor.electricity_delivery_power_15m
-          - entity: binary_sensor.electricity_high_usage
+    - type: horizontal-stack
+      cards:
+      - show_name: true
+        show_icon: true
+        type: button
+        tap_action:
+          action: toggle
+        entity: input_boolean.solar_battery_charge_offpeak
+        icon_height: 20px
+        name: Charge Offpeak
+      - show_name: true
+        show_icon: true
+        type: button
+        tap_action:
+          action: call-service
+          service: automation.trigger
+          target:
+            entity_id: automation.solar_battery_charge
+          data:
+            skip_condition: true
+        icon_height: 20px
+        name: Charge Now
+        show_state: false
+        icon: mdi:battery
+      - show_name: true
+        show_icon: true
+        type: button
+        tap_action:
+          action: call-service
+          service: automation.trigger
+          target:
+            entity_id: automation.solar_battery_pylontech_rebalance_run
+        icon_height: 20px
+        name: Rebalance pack
+        show_state: true
+        entity: input_boolean.solar_battery_rebalance_active
+        icon: mdi:battery-sync
+      - show_name: true
+        show_icon: true
+        type: button
+        tap_action:
+          action: call-service
+          service: automation.trigger
+          target:
+            entity_id: automation.solar_battery_pylontech_rebalance_cancel
+        icon_height: 20px
+        name: Cancel rebalance
+        show_state: false
+        icon: mdi:battery-remove
     - type: energy-solar-graph
     - type: energy-usage-graph
 - title: Car

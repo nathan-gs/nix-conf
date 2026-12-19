@@ -98,4 +98,4 @@ nix-shell -p "python3.withPackages (ps: [ ps.numpy ])" --run \
   "python3 manual/fit-solar-forecast.py"
 ```
 
-Paste the printed `clearSkyUtcWatts`, `ktCoeffs`, and `fcSeasonal` blocks into `smarthome/energy/solar/forecast.nix` and run `./tests/run-tests.sh` + `nix flake check`.
+Paste the printed `clearSkyUtcWatts`, `ktCoeffs`, `fcSeasonal`, and updated `lastFitted` date into `smarthome/energy/solar/forecast.nix` and run `./tests/run-tests.sh` + `nix flake check`. A yearly HA reminder (`automation.solar_forecast_yearly_refit_reminder`) fires on January 5 once `lastFitted` is at least 300 days old.

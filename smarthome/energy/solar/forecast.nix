@@ -16,6 +16,7 @@ let
   #
   # Reproducible fit & cross-validation: manual/fit-solar-forecast.py
   # Methodology & validation results:    docs/solar-forecast.md
+  lastFitted = "2026-12-19";
 
   # Mid-month day-of-year anchors (Jan 15 .. Dec 15) for circular linear
   # interpolation of the clear-sky envelope.
@@ -502,6 +503,30 @@ in
           }
         ];
       }
+    ];
+
+    "automation manual" = [
+      # Yearly reminder (Jan 5 at 10:00, once a full calendar year of MariaDB
+      # statistics has closed and before spring PV ramps up) to inspect forecast
+      # accuracy and re-run manual/fit-solar-forecast.py if coefficients drifted.
+      (ha.automation "solar/forecast/yearly_refit_reminder" {
+        triggers = [ (ha.trigger.at "10:00:00") ];
+        conditions = [
+          (ha.condition.template "{{ now().month == 1 and now().day == 5 and (now().date() - strptime('${lastFitted}', '%Y-%m-%d').date()).days >= 300 }}")
+        ];
+        actions = [
+          (ha.action.notify "Solar forecast yearly check" ''
+            Last fitted ${lastFitted}. Re-run manual/fit-solar-forecast.py on nhtpc to check CV accuracy and refresh smarthome/energy/solar/forecast.nix if needed.
+          '')
+          (ha.action.persistent_notification.create "solar_forecast_yearly_refit" "Solar forecast yearly check" ''
+            Last fitted **${lastFitted}**. Review forecast accuracy and re-run:
+            ```sh
+            nix-shell -p "python3.withPackages (ps: [ ps.numpy ])" --run "python3 manual/fit-solar-forecast.py"
+            ```
+            Update `clearSkyUtcWatts`, `ktCoeffs`, `fcSeasonal`, and `lastFitted` in `smarthome/energy/solar/forecast.nix` if coefficients shifted.
+          '')
+        ];
+      })
     ];
   };
 }
