@@ -1,7 +1,39 @@
 { config, lib, pkgs, ha, ... }:
-
+let
+  # Declaratively expose every light_plug and light_switch as a HA `light.*`
+  # entity backed by its Z2M `switch.*` entity (avoiding Z2M's deprecated
+  # switch->light discovery override). Single-gang devices drop the old `_l1`
+  # suffix; multi-gang switches keep `_l1`/`_l2` via `endpoints`.
+  switchLights =
+    let
+      devices = builtins.filter (d: !(d.nativeLight or false)) (
+        (import ../devices/light_plug.nix) ++ (import ../devices/light_switch.nix)
+      );
+      mkLight = d: ep:
+        let
+          baseName = "${d.floor}/${d.zone}/${d.type}/${d.name}";
+          name = if ep == null then baseName else "${baseName}/${ep}";
+          switchId = "switch.${ha.genId name}";
+        in
+        {
+          inherit name;
+          unique_id = ha.genId name;
+          state = "{{ is_state('${switchId}', 'on') }}";
+          availability = "{{ states('${switchId}') not in ['unknown', 'unavailable'] }}";
+          turn_on = [ (ha.action.on switchId) ];
+          turn_off = [ (ha.action.off switchId) ];
+        };
+    in
+    lib.concatMap (d: map (mkLight d) (d.endpoints or [ null ])) devices;
+in
 {
   services.home-assistant.config = {
+    template = [
+      {
+        light = switchLights;
+      }
+    ];
+
     "automation manual" = [ ]
       ++
       (ha.automationOnOff "kerstverlichting"
@@ -22,7 +54,7 @@
               offset = "00:30:00";
             }
           ];
-          entities = [ "light.garden_voordeur_light_plug_cirkel_l1" ];
+          entities = [ "light.garden_voordeur_light_plug_cirkel" ];
         })
       ++
       (ha.automationOnOff "floor0/living/light/kerstboom"
@@ -32,7 +64,7 @@
             { platform = "homeassistant"; event = "start"; }
             {
               platform = "state";
-              entity_id = "light.floor0_living_light_plug_kerstboom_l1";
+              entity_id = "light.floor0_living_light_plug_kerstboom";
               from = "unavailable";
             }
           ];
@@ -44,14 +76,14 @@
             { platform = "homeassistant"; event = "start"; }
             {
               platform = "state";
-              entity_id = "light.floor0_living_light_plug_kerstboom_l1";
+              entity_id = "light.floor0_living_light_plug_kerstboom";
               from = "unavailable";
             }
           ];
           conditionsOff = [
             (ha.condition.off "binary_sensor.floor0_living_active")
           ];
-          entities = [ "light.floor0_living_light_plug_kerstboom_l1" ];
+          entities = [ "light.floor0_living_light_plug_kerstboom" ];
         })
       ++
       (ha.automationOnOff "floor0/living/lights"
@@ -136,13 +168,13 @@
       (ha.automationOnOff "floor0/keuken/light/aanrecht" {
         triggersOn = [ (ha.trigger.on "light.floor0_keuken_light_switch_main_l2") ];
         triggersOff = [ (ha.trigger.off "light.floor0_keuken_light_switch_main_l2") ];
-        entities = [ "light.floor0_keuken_light_plug_aanrecht_l1" ];
+        entities = [ "light.floor0_keuken_light_plug_aanrecht" ];
       })
       ++
       (ha.automationOnOff "floor1/badkamer/light/spiegel" {
         triggersOn = [ (ha.trigger.on "light.floor1_badkamer_light_switch_main_l2") ];
         triggersOff = [ (ha.trigger.off "light.floor1_badkamer_light_switch_main_l2") ];
-        entities = [ "light.floor1_badkamer_light_switch_spiegel_l1" ];
+        entities = [ "light.floor1_badkamer_light_switch_spiegel" ];
       })
     ;
 

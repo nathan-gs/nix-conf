@@ -7,7 +7,7 @@ let
   zigbeeDevices = {} //
     builtins.listToAttrs ( 
       (
-        map (v: { name = "${v.ieee}"; value = v // { 
+        map (v: { name = "${v.ieee}"; value = (builtins.removeAttrs v [ "endpoints" "nativeLight" ]) // { 
           friendly_name = "${v.floor}/${v.zone}/${v.type}/${v.name}";
           homeassistant = {
             update = null;

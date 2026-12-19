@@ -206,7 +206,7 @@ let
   # auditable and cannot silently change meaning - add new lights here.
   escapeLights = [
     "light.floor0_bureau_light_desk"
-    "light.floor0_keuken_light_plug_aanrecht_l1"
+    "light.floor0_keuken_light_plug_aanrecht"
     "light.floor0_keuken_light_switch_main_l1"
     "light.floor0_keuken_light_switch_main_l2"
     "light.floor0_living_light_bollamp"
@@ -214,10 +214,10 @@ let
     "light.floor0_living_light_kattenlamp"
     "light.floor0_living_light_switch_raam_zuid"
     "light.floor0_living_light_tv"
-    "light.floor0_wc_light_switch_main_l1"
+    "light.floor0_wc_light_switch_main"
     "light.floor1_badkamer_light_switch_main_l1"
     "light.floor1_badkamer_light_switch_main_l2"
-    "light.floor1_badkamer_light_switch_spiegel_l1"
+    "light.floor1_badkamer_light_switch_spiegel"
   ];
 
   # Every electrical heat source. The gas CV is deliberately NOT touched: driving it

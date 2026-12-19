@@ -1,18 +1,10 @@
+# Zigbee plugs that control lights. Z2M exposes them as `switch.*`, and
+# smarthome/appliances/lights.nix wraps each one as a `light.*` template entity
+# (replacing Z2M's deprecated `homeassistant.switch.type = "light"` override).
 map
   (v: v // {
     type = "light_plug";
-    # https://www.zigbee2mqtt.io/guide/usage/integrations/home_assistant.html#exposing-switch-as-a-light
-    homeassistant = {
-      switch = {
-        type = "light";
-        object_id = "l1";
-      };
-      "l1" = {
-        object_id = null;
-        value_template = null;
-        state_value_template = ''{{ value_json.state }}'';
-      };      
-    };
+    homeassistant = { };
   })
   [
     {
@@ -33,6 +25,4 @@ map
       ieee = "0xa4c138a92f204b18";
       floor = "garden";
     }
-    
-
   ]
