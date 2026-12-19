@@ -1,10 +1,37 @@
 { config, lib, pkgs, ha, ... }:
 
+let
+  # Rooftop PV 15-min mean power (W) as a local outdoor-irradiance proxy
+  # (no dedicated outdoor lux sensor; indoor fire-alarm lux is polluted by
+  # indoor lamps). Hysteresis avoids lamp chatter on passing clouds:
+  # gloomy winter days sit ~15-160 W, bright overcast/sunny days >250 W.
+  lowLightOnW = 150;
+  lowLightOffW = 250;
+in
 {
   services.home-assistant.config = {
 
     template = [
       {
+        binary_sensor = [
+          {
+            name = "weather/low_light";
+            unique_id = "weather_low_light";
+            state = ''
+              {% set solar = states('sensor.electricity_solar_power_mean_15m') | float(none) %}
+              {% if solar is none %}
+                {{ is_state('sun.sun', 'below_horizon') }}
+              {% elif solar < ${toString lowLightOnW} %}
+                true
+              {% elif solar > ${toString lowLightOffW} %}
+                false
+              {% else %}
+                {{ is_state(this.entity_id, 'on') }}
+              {% endif %}
+            '';
+            icon = "{{ iif(is_state(this.entity_id, 'on'), 'mdi:weather-cloudy', 'mdi:weather-sunny') }}";
+          }
+        ];
         sensor = [
           #
           # https://www.home-assistant.io/integrations/weather#service-weatherget_forecasts

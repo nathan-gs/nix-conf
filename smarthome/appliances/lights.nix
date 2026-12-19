@@ -77,6 +77,7 @@
         {
           triggersOn = [
             (ha.trigger.on "input_boolean.floor0_bureau_in_use")
+            (ha.trigger.on "binary_sensor.weather_low_light")
             {
               platform = "sun";
               event = "sunset";
@@ -86,11 +87,17 @@
           conditionsOn = [
             (ha.condition.on "input_boolean.floor0_bureau_in_use")
             {
-              condition = "sun";
-              after = "sunset";
-              after_offset = "-00:30:00";
-              before = "sunrise";
-              before_offset = "00:30:00";
+              condition = "or";
+              conditions = [
+                (ha.condition.on "binary_sensor.weather_low_light")
+                {
+                  condition = "sun";
+                  after = "sunset";
+                  after_offset = "-00:30:00";
+                  before = "sunrise";
+                  before_offset = "00:30:00";
+                }
+              ];
             }
           ];
           triggersOff = [
@@ -99,7 +106,29 @@
               event = "sunrise";
               offset = "00:30:00";
             }
+            (ha.trigger.off "binary_sensor.weather_low_light")
             (ha.trigger.off "input_boolean.floor0_bureau_in_use")
+          ];
+          conditionsOff = [
+            {
+              condition = "or";
+              conditions = [
+                (ha.condition.off "input_boolean.floor0_bureau_in_use")
+                {
+                  condition = "and";
+                  conditions = [
+                    (ha.condition.off "binary_sensor.weather_low_light")
+                    {
+                      condition = "sun";
+                      after = "sunrise";
+                      after_offset = "00:30:00";
+                      before = "sunset";
+                      before_offset = "-00:30:00";
+                    }
+                  ];
+                }
+              ];
+            }
           ];
           entities = [ "light.floor0_bureau_light_desk" ];
         })
