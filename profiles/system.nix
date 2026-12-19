@@ -1,23 +1,20 @@
-{ config, pkgs, lib, fetchgit, ... }:
+{ config, pkgs, lib, ... }:
 
 {
-
   imports = [
-    ./hosts.nix
-    ./services/ssh.nix
-    ./services/mail.nix
+    ../modules/home-network.nix
+    ../services/ops/ssh.nix
+    ../services/ops/mail.nix
   ];
 
-  # Install the flakes edition
-  #nix.package = pkgs.nixFlakes;
-  # Enable the nix 2.0 CLI and flakes support feature-flags
-  nix.extraOptions = ''
-    experimental-features = nix-command flakes 
-    extra-substituters = https://devenv.cachix.org
-    extra-trusted-public-keys = devenv.cachix.org-1:w1cLUi8dv3hnoSPGAuibQv+f9TZLr6cv/Hm9XgU50cw=
+  nixpkgs.config.allowUnfree = true;
 
-    trusted-users = root nathan
-  '';
+  nix.settings = {
+    experimental-features = [ "nix-command" "flakes" ];
+    extra-substituters = [ "https://devenv.cachix.org" ];
+    extra-trusted-public-keys = [ "devenv.cachix.org-1:w1cLUi8dv3hnoSPGAuibQv+f9TZLr6cv/Hm9XgU50cw=" ];
+    trusted-users = [ "root" "nathan" ];
+  };
 
   # Set your time zone.
   time.timeZone = "Europe/Brussels";
@@ -80,14 +77,4 @@
 
   # Only wheel members may execute sudo at all.
   security.sudo.execWheelOnly = true;
-
-
-  # Select internationalisation properties.
-  # i18n = {
-  #   consoleFont = "Lat2-Terminus16";
-  #   consoleKeyMap = "us";
-  #   defaultLocale = "en_US.UTF-8";
-  # };
-
-
 }

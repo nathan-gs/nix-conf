@@ -2,10 +2,9 @@
 {
   imports = [
     ./smarthome
-    ./services/mosquitto.nix
-    ./services/ebusd.nix
-    ./services/zigbee2mqtt.nix
-    ./services/home-assistant.nix
+    ./services/smarthome/mosquitto.nix
+    ./services/smarthome/ebusd.nix
+    ./services/smarthome/zigbee2mqtt.nix
+    ./services/smarthome/home-assistant.nix
   ];
-
 }

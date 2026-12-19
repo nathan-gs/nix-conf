@@ -8,7 +8,7 @@
     "services/home-automation/home-assistant.nix"
   ];
 
-  _module.args.ha = import ../lib/ha.nix { lib = lib; };
+  _module.args.ha = import ../../lib/ha.nix { lib = lib; };
 
   environment.systemPackages = [ pkgs.nixpkgs-unstable.home-assistant-cli ];
 
@@ -28,24 +28,14 @@
     SUBSYSTEM=="tty", ATTRS{idVendor}=="0403", ATTRS{idProduct}=="6001", SYMLINK+="solis-rs485"
   '';
 
-  # Internal-only (LAN/WireGuard) using the shared wildcard cert (services/nginx.nix).
-  services.nginx.virtualHosts."ha.l.nathan.gs" = {
-    forceSSL = true;
-    useACMEHost = "internal-wildcard";
-    serverAliases = [ "ha.wg.nathan.gs" ];
-    extraConfig = config.homeNetwork.nginxLanOnly;
-    locations."/" = {
-      proxyPass = "http://127.0.0.1:8123";
-      proxyWebsockets = true; # needed if you need to use WebSocket
-      extraConfig =
-        # required when the target is also TLS server with multiple hosts
-        "proxy_ssl_server_name on;" +
-        # required when the server wants to use HTTP Authentication
-        "proxy_pass_header Authorization;";
-    };
+  # Internal-only (LAN/WireGuard) using the shared wildcard cert (services/network/nginx.nix).
+  services.nginx.internalProxies.ha = {
+    port = 8123;
+    websockets = true;
+    locationExtraConfig = "proxy_pass_header Authorization;";
   };
 
-  environment.etc."fail2ban/filter.d/home-assistant.conf".source = ./fail2ban/home-assistant.conf;
+  environment.etc."fail2ban/filter.d/home-assistant.conf".source = ../network/fail2ban/home-assistant.conf;
 
   services.fail2ban.jails = {
     home-assistant = {
@@ -188,16 +178,16 @@
     ];
 
     customComponents = with pkgs.nixpkgs-unstable.home-assistant-custom-components; [
-      (pkgs.nixpkgs-unstable.callPackage ../pkgs/home-assistant/custom_components/solis-modbus.nix { pkgs = pkgs.nixpkgs-unstable; })
-      (pkgs.nixpkgs-unstable.callPackage ../pkgs/home-assistant/custom_components/hon.nix { pkgs = pkgs.nixpkgs-unstable; })
-      (pkgs.nixpkgs-unstable.callPackage ../pkgs/home-assistant/custom_components/electrolux-status.nix { pkgs = pkgs.nixpkgs-unstable; })
-      (pkgs.nixpkgs-unstable.callPackage ../pkgs/home-assistant/custom_components/powercalc.nix { pkgs = pkgs.nixpkgs-unstable; })
-      (pkgs.nixpkgs-unstable.callPackage ../pkgs/home-assistant/custom_components/afvalbeheer.nix { pkgs = pkgs.nixpkgs-unstable; })
-      #(pkgs.callPackage ../pkgs/home-assistant/custom_components/volvo-cars.nix {})
+      (pkgs.nixpkgs-unstable.callPackage ../../pkgs/home-assistant/custom_components/solis-modbus.nix { pkgs = pkgs.nixpkgs-unstable; })
+      (pkgs.nixpkgs-unstable.callPackage ../../pkgs/home-assistant/custom_components/hon.nix { pkgs = pkgs.nixpkgs-unstable; })
+      (pkgs.nixpkgs-unstable.callPackage ../../pkgs/home-assistant/custom_components/electrolux-status.nix { pkgs = pkgs.nixpkgs-unstable; })
+      (pkgs.nixpkgs-unstable.callPackage ../../pkgs/home-assistant/custom_components/powercalc.nix { pkgs = pkgs.nixpkgs-unstable; })
+      (pkgs.nixpkgs-unstable.callPackage ../../pkgs/home-assistant/custom_components/afvalbeheer.nix { pkgs = pkgs.nixpkgs-unstable; })
+      #(pkgs.callPackage ../../pkgs/home-assistant/custom_components/volvo-cars.nix {})
       pkgs.nixpkgs-unstable.home-assistant-custom-components.tuya_local
-      (pkgs.nixpkgs-unstable.callPackage ../pkgs/home-assistant/custom_components/audiconnect.nix { beautifulsoup4 = pkgs.nixpkgs-unstable.python314Packages.beautifulsoup4; })
-      (pkgs.nixpkgs-unstable.callPackage ../pkgs/home-assistant/custom_components/technicolor-cga.nix { pkgs = pkgs.nixpkgs-unstable; })
-      (pkgs.nixpkgs-unstable.callPackage ../pkgs/home-assistant/custom_components/vag-eu-data-act.nix { })
+      (pkgs.nixpkgs-unstable.callPackage ../../pkgs/home-assistant/custom_components/audiconnect.nix { beautifulsoup4 = pkgs.nixpkgs-unstable.python314Packages.beautifulsoup4; })
+      (pkgs.nixpkgs-unstable.callPackage ../../pkgs/home-assistant/custom_components/technicolor-cga.nix { pkgs = pkgs.nixpkgs-unstable; })
+      (pkgs.nixpkgs-unstable.callPackage ../../pkgs/home-assistant/custom_components/vag-eu-data-act.nix { })
     ];
 
     customLovelaceModules = with pkgs.nixpkgs-unstable.home-assistant-custom-lovelace-modules; [
@@ -341,8 +331,8 @@
   # https://github.com/home-assistant/core/pull/42295
   system.activationScripts.ha-www.text = ''
     mkdir -p "/var/lib/hass/www"
-    cp "${(pkgs.callPackage ../pkgs/home-assistant/ui/fan-mode-button-row.nix {})}" "/var/lib/hass/www/fan-mode-button-row.js"
-    cp "${(pkgs.callPackage ../pkgs/home-assistant/ui/auto-entities.nix {})}" "/var/lib/hass/www/auto-entities.js"
+    cp "${(pkgs.callPackage ../../pkgs/home-assistant/ui/fan-mode-button-row.nix {})}" "/var/lib/hass/www/fan-mode-button-row.js"
+    cp "${(pkgs.callPackage ../../pkgs/home-assistant/ui/auto-entities.nix {})}" "/var/lib/hass/www/auto-entities.js"
   '';
 
 }

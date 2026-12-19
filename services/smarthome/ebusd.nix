@@ -1,7 +1,7 @@
 { channels, config, pkgs, lib, ... }:
 let
-  # OneDrive webhook already binds 8888 (see services/onedrive.nix).
-  # ebusd's default command port collides, so ebusctl/HA TCP never work.
+  # Non-default command port (historically moved off 8888 to avoid colliding
+  # with OneDrive's old webhook listener); the ebusctl wrapper below pins it.
   ebusdPort = 8878;
 
   # mqtt-hassio.cfg defaults to filter-name matching status|temp|sensor|timer|…

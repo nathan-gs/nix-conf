@@ -6,7 +6,7 @@
     after = [ "network.target" ];
     serviceConfig = {
       ExecStart = lib.concatStringsSep " " [ 
-        ''${(pkgs.callPackage ../pkgs/sos2mqtt.nix {})}/bin/sos2mqtt'' 
+        ''${(pkgs.callPackage ../../pkgs/sos2mqtt.nix {})}/bin/sos2mqtt'' 
         ''--silent''
         ''--base-url "https://geo.irceline.be/sos"''
         ''--mqtt-topic-prefix "irceline/"''

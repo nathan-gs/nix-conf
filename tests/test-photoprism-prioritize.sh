@@ -2,7 +2,7 @@
 set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-SCRIPT="${REPO_ROOT}/services/photoprism-prioritize.sh"
+SCRIPT="${REPO_ROOT}/ext/photoprism-prioritize.sh"
 
 FAILURES=0
 TESTS=0

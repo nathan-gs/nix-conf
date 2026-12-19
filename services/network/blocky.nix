@@ -1,13 +1,18 @@
 { config, pkgs, lib, ... }:
 let
+  mqtt = import ../../lib/mqtt-discovery.nix { inherit lib pkgs; };
   devices = config.homeNetwork.devices;
 
-  # Explicit per-device records under l.nathan.gs (home-network.nix).
+  # Explicit per-device records under l.nathan.gs (modules/home-network.nix).
   deviceZoneRecords = lib.concatMapStrings (
     d:
     "${d.name} 3600 IN A ${d.ip}\n"
     + lib.concatMapStrings (a: "${a} 3600 IN A ${d.ip}\n") d.aliases
   ) devices;
+
+  wgPeerZoneRecords = lib.concatMapStringsSep "\n" (
+    p: "${p.name} 3600 IN A ${p.ip}"
+  ) config.homeNetwork.wgPeers;
 
   # The catch-all group applied to devices with `internet = false`. Named once
   # here because three places have to agree on it: the deny/allow lists below,
@@ -49,7 +54,7 @@ let
   # through retained MQTT discovery so HA's config never enumerates blocky.
   httpPort = 65080;
 
-  statsScript = ../ext/blocky-stats2mqtt.sh;
+  statsScript = ../../ext/blocky-stats2mqtt.sh;
   statsTopic = "system/network/blocky";
   # Hourly timer, so ~3 missed runs before HA calls it stale. Blocky being dead
   # is the interesting case: its counters stop, and there is no per-metric
@@ -63,39 +68,11 @@ let
     model = "DNS resolver";
   };
 
-  genId = id: lib.toLower (builtins.replaceStrings [ "/" "." " " "-" ] [ "_" "_" "_" "_" ] id);
-
-  # Same shape as server-health2mqtt's mkEntity, deliberately: entity_id comes
-  # from default_entity_id (the topic with "_" for "/"), which HA only honours
-  # when the entity is *created* — changing a key here means running
-  # blocky-stats2mqtt-purge and then -discovery, not just a switch.
-  mkEntity =
-    { component ? "sensor"
-    , key
-    , label
-    , valueTemplate ? "{{ value_json.${key} }}"
-    , nullable ? false
-    , extra ? { }
-    }:
-    let id = genId "${statsTopic}.${key}";
-    in {
-      topic = "homeassistant/${component}/${id}/config";
-      payload = {
-        device = blockyDevice;
-        name = label;
-        unique_id = id;
-        default_entity_id = "${component}.${id}";
-        state_topic = statsTopic;
-        value_template = valueTemplate;
-        expire_after = statsExpire;
-      }
-      // lib.optionalAttrs nullable {
-        availability_topic = statsTopic;
-        availability_template =
-          "{{ 'online' if value_json.${key} is defined and value_json.${key} is not none else 'offline' }}";
-      }
-      // extra;
-    };
+  mkEntity = args: mqtt.mkEntity ({
+    topic = statsTopic;
+    device = blockyDevice;
+    expireAfter = statsExpire;
+  } // args);
 
   mkCount = { key, label, icon }: mkEntity {
     inherit key label;
@@ -194,28 +171,22 @@ let
     # The whole record hangs off the problem sensor as attributes, so version,
     # allowlist size, failed downloads and the problem list itself are one click
     # away without minting an entity each.
-    (mkEntity {
-      component = "binary_sensor";
-      key = "problem";
-      label = "Problem";
-      valueTemplate = "{{ 'ON' if value_json.problem_count | int(0) > 0 else 'OFF' }}";
-      extra = {
-        device_class = "problem";
-        payload_on = "ON";
-        payload_off = "OFF";
-        json_attributes_topic = statsTopic;
-      };
+    (mqtt.mkProblem {
+      topic = statsTopic;
+      device = blockyDevice;
+      expireAfter = statsExpire;
     })
   ];
 
   statsDiscoveryFile = pkgs.writeText "blocky-stats2mqtt-discovery.json"
     (builtins.toJSON statsEntities);
 
-  mkStatsUnit = { description, mode }: {
-    inherit description;
+  mkStatsUnit = { description, mode }: mqtt.mkUnit {
+    inherit description mode;
+    script = statsScript;
     path = [ pkgs.bash pkgs.coreutils pkgs.curl pkgs.gawk pkgs.jq pkgs.mosquitto ];
     environment = {
-      MQTT_LIB = "${../ext/mqtt-lib.sh}";
+      MQTT_LIB = "${../../ext/mqtt-lib.sh}";
       BS_METRICS_URL = "http://127.0.0.1:${toString httpPort}/metrics";
       BS_TOPIC = statsTopic;
       BS_MQTT_USER = "blocky2mqtt";
@@ -228,25 +199,16 @@ let
       BS_DEVICES_WITHOUT_INTERNET_GROUPS = devicesWithoutInternetGroup;
       BS_STATE = "/var/lib/blocky-stats/state";
     };
-    serviceConfig = {
-      Type = "oneshot";
-      ExecStart = "${pkgs.bash}/bin/bash ${statsScript} ${mode}";
+    extraServiceConfig = {
       StateDirectory = "blocky-stats";
-      Nice = 19;
-      TimeoutStartSec = "2min";
-      PrivateTmp = true;
-      ProtectHome = true;
       ProtectSystem = "strict";
-      RestrictRealtime = true;
-      RestrictSUIDSGID = true;
-      SystemCallArchitectures = "native";
     };
   };
 in
 {
   # Local resolver + ad-blocker + split-horizon DNS.
   #
-  # Router/DHCP (not managed by this flake) needs to hand LAN clients:
+  # DHCP (services/network/dhcp.nix) hands LAN clients:
   #   - DNS server: nhtpc's LAN address (192.168.0.2)
   #   - domain suffix: l.nathan.gs
   # WireGuard peers need DNS = 10.73.221.1 (nhtpc's wg0 address) and search
@@ -259,7 +221,7 @@ in
     settings = {
       ports = {
         dns = [ 53 ];
-        # local-only; DoH is exposed publicly via nginx (see below) on
+        # local-only; DoH is exposed via nginx (see below) on
         # dns.l.nathan.gs / dns.wg.nathan.gs. High port deliberately picked
         # to stay clear of 4000, which nathan reserves for occasional
         # ad-hoc use.
@@ -292,8 +254,8 @@ in
 
       # Per-query logging ("query resolved ...") is very high volume and not
       # useful day-to-day — disabled. Periodic cached/resolved/blocked totals
-      # are logged instead via the blocky-stats-log timer below, sourced from
-      # the Prometheus metrics endpoint enabled here (local-only, not
+      # are published instead via the blocky-stats2mqtt timer below, sourced
+      # from the Prometheus metrics endpoint enabled here (local-only, not
       # exposed beyond nginx's /dns-query proxy).
       queryLog.type = "none";
       prometheus.enable = true;
@@ -390,13 +352,9 @@ in
           $ORIGIN l.nathan.gs.
           ${deviceZoneRecords}
           $ORIGIN wg.nathan.gs.
-          @ 3600 IN A 10.73.221.1
-          * 3600 IN A 10.73.221.1
-          nnas 3600 IN A 10.73.221.2
-          nphone 3600 IN A 10.73.221.10
-          nlaptop 3600 IN A 10.73.221.11
-          fphone 3600 IN A 10.73.221.12
-          ntab 3600 IN A 10.73.221.13
+          @ 3600 IN A ${config.homeNetwork.wgHub.ip}
+          * 3600 IN A ${config.homeNetwork.wgHub.ip}
+          ${wgPeerZoneRecords}
         '';
       };
 
@@ -432,45 +390,20 @@ in
     };
   };
 
-  # Retained discovery, republished at boot and after every switch so an HA
-  # restart or a changed entity list converges without manual work.
-  systemd.services.blocky-stats2mqtt-discovery = lib.recursiveUpdate
-    (mkStatsUnit {
-      description = "blocky-stats2mqtt: publish Home Assistant MQTT discovery";
-      mode = "discovery";
-    })
-    {
-      wantedBy = [ "multi-user.target" ];
-      after = [ "network-online.target" "mosquitto.service" ];
-      wants = [ "network-online.target" ];
-      # At boot the broker may not be accepting connections yet, and without
-      # discovery the entities never appear at all — so this one retries.
-      serviceConfig = {
-        Restart = "on-failure";
-        RestartSec = "30s";
-      };
-    };
+  systemd.services.blocky-stats2mqtt-discovery = mqtt.mkDiscoveryService {
+    mkUnit = mkStatsUnit;
+    name = "blocky-stats2mqtt";
+  };
 
-  # Manual, never timed: clears the retained discovery configs so the entities
-  # are dropped and can be recreated (needed after an entity_id change — HA only
-  # honours default_entity_id on creation). Follow with
-  # `systemctl start blocky-stats2mqtt-discovery`.
-  systemd.services.blocky-stats2mqtt-purge = mkStatsUnit {
-    description = "blocky-stats2mqtt: purge Home Assistant MQTT discovery";
-    mode = "purge";
+  systemd.services.blocky-stats2mqtt-purge = mqtt.mkPurgeService {
+    mkUnit = mkStatsUnit;
+    name = "blocky-stats2mqtt";
   };
 
   # DNS-over-HTTPS: nginx terminates TLS and proxies to blocky's plain-HTTP
   # DoH endpoint. Internal .l/.wg names use the shared internal wildcard cert
-  # (services/nginx.nix) so internal hostnames are not leaked in CT logs.
-  security.acme.certs."dns.nathan.gs" = {
-    group = "nginx";
-    dnsProvider = "cloudflare";
-    environmentFile = pkgs.writeText "acme-dns-cloudflare-env" ''
-      CLOUDFLARE_EMAIL=${config.secrets.cloudflare.authEmail}
-      CLOUDFLARE_API_KEY=${config.secrets.cloudflare.authKey}
-    '';
-  };
+  # (services/network/nginx.nix) so internal hostnames are not leaked in CT logs.
+  services.nginx.cloudflareAcmeDomains = [ "dns.nathan.gs" ];
 
   services.nginx.virtualHosts."dns.nathan.gs" = {
     forceSSL = true;
@@ -483,13 +416,8 @@ in
     };
   };
 
-  services.nginx.virtualHosts."dns.l.nathan.gs" = {
-    forceSSL = true;
-    useACMEHost = "internal-wildcard";
-    serverAliases = [ "dns.wg.nathan.gs" ];
-    extraConfig = config.homeNetwork.nginxLanOnly;
-    locations."/dns-query" = {
-      proxyPass = "http://127.0.0.1:${toString httpPort}/dns-query";
-    };
+  services.nginx.internalProxies.dns = {
+    port = httpPort;
+    location = "/dns-query";
   };
 }

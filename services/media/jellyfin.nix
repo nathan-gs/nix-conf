@@ -1,9 +1,6 @@
 { config, pkgs, lib, ... }:
 
 {
-
-  nixpkgs.config.allowUnfree = true;
-
   services.jellyfin = {
     enable = true;
     # Closed: clients reach Jellyfin over HTTPS via nginx (m.l.nathan.gs / m.wg.nathan.gs),
@@ -56,27 +53,16 @@
   users.groups.media.members = [ "jellyfin" ];
 
 
-  # Internal-only (LAN/WireGuard) using the shared wildcard cert (services/nginx.nix).
-  services.nginx.virtualHosts."m.l.nathan.gs" = {
-    forceSSL = true;
-    useACMEHost = "internal-wildcard";
-    serverAliases = [ "m.wg.nathan.gs" ];
-    extraConfig = config.homeNetwork.nginxLanOnly;
-    locations."/" = {
-      proxyPass = "http://127.0.0.1:8096";
-      proxyWebsockets = true; # needed if you need to use WebSocket
-      extraConfig =
-        ''
-          # required when the target is also TLS server with multiple hosts
-          proxy_ssl_server_name on;
-          # required when the server wants to use HTTP Authentication
-          proxy_pass_header Authorization;
-
-          client_max_body_size 0;
-          proxy_redirect off;
-          proxy_buffering off;
-        '';
-    };
+  # Internal-only (LAN/WireGuard) using the shared wildcard cert (services/network/nginx.nix).
+  services.nginx.internalProxies.m = {
+    port = 8096;
+    websockets = true;
+    locationExtraConfig = ''
+      proxy_pass_header Authorization;
+      client_max_body_size 0;
+      proxy_redirect off;
+      proxy_buffering off;
+    '';
   };
 
   hardware.graphics = {

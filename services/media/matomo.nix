@@ -5,8 +5,8 @@ let
 
   # Marketplace installs write into the Matomo tree; that is immutable in
   # the Nix store. Bake plugins into the package instead.
-  mcpServer = pkgs.callPackage ../pkgs/matomo-plugin-mcp-server.nix { };
-  provider = pkgs.callPackage ../pkgs/matomo-plugin-provider.nix { };
+  mcpServer = pkgs.callPackage ../../pkgs/matomo-plugin-mcp-server.nix { };
+  provider = pkgs.callPackage ../../pkgs/matomo-plugin-provider.nix { };
   matomoWithPlugins = pkgs.nixpkgs-unstable.matomo.overrideAttrs (old: {
     postInstall = (old.postInstall or "") + ''
       cp -a ${mcpServer}/share/plugins/McpServer $out/share/plugins/McpServer

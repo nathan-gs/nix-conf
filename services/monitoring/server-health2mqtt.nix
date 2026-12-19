@@ -1,6 +1,6 @@
 # server-health2mqtt — live host/disk/btrfs health into Home Assistant over MQTT.
 #
-# Replaces the monthly hw-health-report email (services/hw-health-report.nix)
+# Replaces the monthly hw-health-report email (services/monitoring/hw-health-report.nix)
 # as the *primary* channel. Keep a minimal mail path for the case this cannot
 # cover: HA runs on nhtpc, so if nhtpc is down there is nobody to alert.
 #
@@ -14,24 +14,10 @@
 # Entities register themselves via MQTT discovery (homeassistant/…), generated
 # below from this host's own `disks` config. That is deliberate: nnas publishes
 # its own inventory, so nhtpc's HA config never has to know what disks nnas has.
-#
-# ── Why two tiers ────────────────────────────────────────────────────────────
-# fast  (default 5m): /proc, /sys and /run only — literally zero disk IO, so it
-#                     is safe to run often. Covers CPU + NVMe temperature (both
-#                     come from hwmon, not smartctl), load, memory, root fs
-#                     usage and free inodes, failed units, reboot-required.
-# slow  (default 2h): the only tier that forks smartctl/btrfs. Every smartctl
-#                     call uses `-n standby`, so a sleeping disk is skipped
-#                     rather than spun up — on a host whose disks are usually
-#                     asleep, disk records legitimately stay stale for days and
-#                     the "SMART updated" timestamp sensor is how you see that.
-#
-# Nothing here writes local state (MQTT retain is the state store) and the units
-# run at LogLevelMax=warning so a 5-minute timer does not dribble journal
-# writes onto the root flash.
 { config, lib, pkgs, ... }:
 
 let
+  mqtt = import ../../lib/mqtt-discovery.nix { inherit lib pkgs; };
   cfg = config.serverHealth2mqtt;
   disks = config.disks;
   host = config.networking.hostName;
@@ -45,7 +31,7 @@ let
   # fine handle for filesystem-wide queries.
   btrfsMount = if btrfsVolumes == [ ] then "" else "/media/${lib.head btrfsVolumes}";
 
-  script = ../ext/server-health2mqtt.sh;
+  script = ../../ext/server-health2mqtt.sh;
 
   # Same label the script derives: the serial, i.e. what is printed on the
   # drive you would physically pull.
@@ -57,16 +43,8 @@ let
     (lib.optional (rootDisk != "") { dev = rootDisk; role = "root"; })
     ++ (map (d: { dev = d; role = "data"; }) dataDisks);
 
-  # The bus prefix in /dev/disk/by-id tells us which SMART shape a device has,
-  # at eval time. That matters for *which entities to create at all*: an
-  # entity for a metric the hardware cannot report is unavailable forever,
-  # which is indistinguishable from a fault in an unavailable-entities check.
-  # So: wear only for NVMe (percentage_used); the Seagates here expose no
-  # equivalent and would sit unavailable for the life of the disk.
   isNvme = dev: lib.hasPrefix "nvme-" (lib.last (lib.splitString "/" dev));
   anyNvme = lib.any (d: isNvme d.dev) allDisks;
-
-  genId = id: lib.toLower (builtins.replaceStrings [ "/" "." " " "-" ] [ "_" "_" "_" "_" ] id);
 
   # One HA device per server, and one per physical disk hanging off it via
   # via_device. The disk model/serial are recoverable from the /dev/disk/by-id
@@ -121,71 +99,9 @@ let
     manufacturer = diskVendor dev;
   };
 
-  # ── discovery payload helpers ──────────────────────────────────────────────
-  # `field` is a key in the topic's JSON payload. `nullable` fields get an
-  # availability_template so a metric the hardware does not expose (ATA disks
-  # have no wear_pct, NVMe has no reallocated count) goes unavailable instead
-  # of spamming "unknown" states into the recorder.
-  #
-  # Two names, on purpose:
-  #   `path`  the full topic-shaped identity ("…/disk/wcj0nk0l.wear"). Drives
-  #           unique_id and entity_id, so the entity id is the topic with "_"
-  #           instead of "/".
-  #   `label` the short display name ("Wear"). HA prefixes the device name for
-  #           display, so a full path here would read
-  #           "nhtpc disk wcj0nk0l system/network/server/…/wear".
-  #
-  # entity_id comes from `default_entity_id`, NOT `object_id`: MQTT dropped
-  # object_id, and without an explicit entity id HA derives one by slugifying
-  # *device name + entity name*, which doubles the identity up into
-  # sensor.nhtpc_disk_x_system_network_server_nhtpc_disk_x_wear.
-  #
-  # NOTE: default_entity_id only applies when the entity is first created (or
-  # re-created after deletion). Changing it here does not rename entities that
-  # are already in HA's registry — delete the MQTT device in HA and re-run
-  # server-health2mqtt-discovery.service to have them come back renamed.
-  mkEntity = { component, path, label, topic, extra ? { }, nullable ? false, valueTemplate ? null, field ? null, device ? serverDevice }:
-    let id = genId path;
-    in {
-      topic = "homeassistant/${component}/${id}/config";
-      payload = {
-        inherit device;
-        name = label;
-        unique_id = id;
-        default_entity_id = "${component}.${id}";
-        state_topic = topic;
-        value_template =
-          if valueTemplate != null then valueTemplate
-          else "{{ value_json.${field} }}";
-      }
-      // lib.optionalAttrs nullable {
-        availability_topic = topic;
-        # `is defined` matters as much as `is not none`: a retained payload
-        # written by an older version of the publisher simply lacks the key,
-        # and an undefined value would otherwise read as available and then
-        # render as a garbage state.
-        availability_template =
-          "{{ 'online' if value_json.${field} is defined and value_json.${field} is not none else 'offline' }}";
-      }
-      // extra;
-    };
-
-  mkSensor = args: mkEntity (args // { component = "sensor"; });
-
-  mkProblem = { path, label ? "Problem", topic, device ? serverDevice }: mkEntity {
-    component = "binary_sensor";
-    inherit path label topic device;
-    valueTemplate = "{{ 'ON' if value_json.problem_count | int(0) > 0 else 'OFF' }}";
-    extra = {
-      device_class = "problem";
-      payload_on = "ON";
-      payload_off = "OFF";
-      # The whole record hangs off the problem sensor as attributes, so the
-      # detail (reallocated sectors, scrub summary, failed unit names) is one
-      # click away without minting an entity per field.
-      json_attributes_topic = topic;
-    };
-  };
+  mkEntity = args: mqtt.mkEntity ({ device = serverDevice; } // args);
+  mkSensor = args: mqtt.mkSensor ({ device = serverDevice; } // args);
+  mkProblem = args: mqtt.mkProblem ({ device = serverDevice; } // args);
 
   hostTopic = "${prefix}/host";
   btrfsTopic = "${prefix}/btrfs";
@@ -403,17 +319,8 @@ let
     ];
 
   # Per-disk *metrics*, registered from the data rather than from a guess.
-  #
-  # Which SMART fields a device exposes is not knowable at eval time and is not
-  # even implied by the bus: the SATA DOM in nnas reports a temperature and a
-  # reallocated-sector count but no power-on hours, while the Seagates report
-  # hours and no wear. Creating all of them everywhere leaves entities that are
-  # unavailable for the life of the machine, which is indistinguishable from a
-  # fault in an unavailable-entities check.
-  #
-  # So the script publishes each of these discovery configs when the disk
-  # actually reports the value, and clears the config when it does not. `key`
-  # is the field to look at in the published record.
+  # The script publishes each discovery config when the disk actually reports
+  # the value, and clears the config when it does not.
   diskMetricEntities = d:
     let
       label = diskLabel d.dev;
@@ -550,18 +457,16 @@ let
   ];
 
   discovery = hostEntities ++ (lib.concatMap diskEntities allDisks) ++ btrfsEntities;
-
   discoveryFile = pkgs.writeText "server-health2mqtt-discovery.json" (builtins.toJSON discovery);
 
   # Published by the `disks` run, per disk, according to what it actually
   # reported — not by `discovery`.
   diskMetrics = lib.concatMap diskMetricEntities allDisks;
-
   diskMetricsFile = pkgs.writeText "server-health2mqtt-disk-metrics.json"
     (builtins.toJSON diskMetrics);
 
   commonEnv = {
-    MQTT_LIB = "${../ext/mqtt-lib.sh}";
+    MQTT_LIB = "${../../ext/mqtt-lib.sh}";
     SH_HOST = host;
     SH_TOPIC_PREFIX = prefix;
     SH_BROKER = cfg.broker;
@@ -598,36 +503,17 @@ let
     pkgs.systemd
   ];
 
-  # quiet: suppress systemd's routine per-run chatter. Only worth it for the
-  # frequent host timer, where "Started …" every few minutes is pure write
-  # amplification on a small root flash. NOT for the others: it also swallows
-  # the script's own stderr, and a silently failing disks run is exactly how a
-  # broker outage turned into "all the disk entities are unavailable" with
-  # nothing in the journal to say why.
-  mkUnit = { description, mode, quiet ? false }: {
-    inherit description;
+  # Needs root to talk to the disks; keep the blast radius small otherwise.
+  mkUnit = { description, mode, quiet ? false }: mqtt.mkUnit {
+    inherit description mode quiet script;
     path = runtimePath;
     environment = commonEnv;
-    # Needs root to talk to the disks; keep the blast radius small otherwise.
-    serviceConfig = {
-      Type = "oneshot";
-      ExecStart = "${pkgs.bash}/bin/bash ${script} ${mode}";
-      Nice = 19;
+    extraServiceConfig = {
       IOSchedulingClass = "idle";
       CPUSchedulingPolicy = "idle";
-      # A monitor must never be the reason the box is unhealthy.
-      TimeoutStartSec = "2min";
-      PrivateTmp = true;
-      ProtectHome = true;
       ProtectKernelModules = true;
       ProtectControlGroups = true;
-      RestrictRealtime = true;
-      RestrictSUIDSGID = true;
       MemoryDenyWriteExecute = true;
-      SystemCallArchitectures = "native";
-    } // lib.optionalAttrs quiet {
-      LogLevelMax = "warning";
-      SyslogLevel = "warning";
     };
   };
 in
@@ -669,20 +555,8 @@ in
       type = types.str;
       default = "30min";
       description = ''
-        Slow tier (SMART + btrfs).
-
-        Measured on nhtpc with all three data disks in standby: a full run
-        leaves every one of them in standby. `smartctl -n standby` returns
-        without touching a sleeping disk, and the btrfs commands read in-kernel
-        counters (`device stats`, `filesystem usage`) or a status file on the
-        root filesystem (`scrub status`) — none of them reach the platters.
-
-        The floor on this value is therefore NOT CPU, it is the spin-down
-        timer. `disks.hdparm.standby` is 120 (= 10 minutes idle). On a disk
-        that happens to be *awake*, the SMART command may reset that idle
-        timer, so an interval near or below the spin-down timeout risks
-        holding disks awake indefinitely. Keep a comfortable margin above
-        `disks.hdparm.standby * 5` seconds.
+        Slow tier (SMART + btrfs). Keep a comfortable margin above
+        `disks.hdparm.standby * 5` seconds so awake disks can still spin down.
       '';
     };
 
@@ -695,15 +569,6 @@ in
       '';
     };
 
-    # Reallocated sectors and btrfs device-error counters are cumulative and
-    # never go down, so a machine carrying an old, stable count would sit in a
-    # permanent alert state — which trains you to ignore the alert. What
-    # matters is *growth*. Declare the known-good count here and the alert
-    # fires when it is exceeded.
-    #
-    # Deliberately not auto-learned: a baseline that quietly absorbs whatever
-    # it sees would absorb a genuine, slowly-growing fault too. Set it by hand,
-    # with a comment saying when and why.
     baselineBtrfsErrors = mkOption {
       type = types.int;
       default = 0;
@@ -737,34 +602,14 @@ in
   };
 
   config = lib.mkIf cfg.enable {
-
-    # Discovery is retained and republished at boot / after a switch, so an HA
-    # restart or a changed disk list converges without manual work.
-    systemd.services.server-health2mqtt-discovery = lib.recursiveUpdate
-      (mkUnit {
-        description = "server-health2mqtt: publish Home Assistant MQTT discovery";
-        mode = "discovery";
-      })
-      {
-      wantedBy = [ "multi-user.target" ];
-      after = [ "network-online.target" "mosquitto.service" ];
-      wants = [ "network-online.target" ];
-      # At boot the broker may not be accepting connections yet (and on nnas it
-      # lives on the far end of a WireGuard tunnel that is still coming up).
-      # Without discovery the entities never appear, so this one retries.
-      serviceConfig = {
-        Restart = "on-failure";
-        RestartSec = "30s";
-      };
+    systemd.services.server-health2mqtt-discovery = mqtt.mkDiscoveryService {
+      inherit mkUnit;
+      name = "server-health2mqtt";
     };
 
-    # Manual, never timed: removes this host's HA discovery configs so the
-    # entities are dropped and can be recreated (after an entity_id change, or
-    # to clear out a disk that is no longer here). Follow it with
-    # `systemctl start server-health2mqtt-discovery`.
-    systemd.services.server-health2mqtt-purge = mkUnit {
-      description = "server-health2mqtt: purge Home Assistant MQTT discovery";
-      mode = "purge";
+    systemd.services.server-health2mqtt-purge = mqtt.mkPurgeService {
+      inherit mkUnit;
+      name = "server-health2mqtt";
     };
 
     systemd.services.server-health2mqtt-host = mkUnit {
@@ -779,8 +624,6 @@ in
       timerConfig = {
         OnBootSec = "3min";
         OnUnitActiveSec = cfg.hostInterval;
-        # Not Persistent: a missed vitals sample is worthless after the fact,
-        # and catch-up runs at boot are exactly when the box is busiest.
         AccuracySec = "30s";
       };
     };
@@ -796,7 +639,6 @@ in
       timerConfig = {
         OnBootSec = "10min";
         OnUnitActiveSec = cfg.disksInterval;
-        # Loose accuracy lets systemd coalesce this with other wakeups.
         AccuracySec = "5min";
       };
     };

@@ -48,14 +48,14 @@ The flake's `nixosConfigurations` are keyed by hostname (`nhtpc`, `nnas`), so `-
 
 ## Layout
 
-- `computers/<host>.nix` — top-level per-host entry point. Imports shared modules + host-specific hardware/network.
-- `system.nix` — shared base (nix settings, timezone, ssh/fail2ban/mail/wireguard). Every host imports this.
-- `disks.nix` — **custom module** exposing a `disks` option (see "Disk abstraction" below).
-- `software.nix` — system-wide packages.
-- `services/` — service modules. Hosts opt in by importing them individually from `computers/<host>.nix`.
-- `apps/` — user-facing app modules (smaller scope than `services/`).
+- `computers/<host>.nix` — top-level per-host entry point. Imports shared modules + host-specific hardware/network (e.g. `computers/nnas-hardware.nix`).
+- `modules/` — custom NixOS option modules (`disks.nix`, `home-network.nix`, `cloudflare-dyndns.nix`, `nhtpc-backup-ssh.nix`).
+- `profiles/` — reusable host mixins (`system.nix`, `users.nix`, `base-packages.nix`, `dev-packages.nix`, `gc.nix`, `low-ram.nix`, `powersave.nix`). Every host imports `profiles/system.nix`.
+- `services/` — service modules, grouped by domain (`network/`, `monitoring/`, `smarthome/`, `media/`, `ops/`). Hosts opt in by importing them individually from `computers/<host>.nix`.
 - `smarthome.nix` + `smarthome/` — Home Assistant config tree, only imported by `nhtpc`. Heavily nested by domain (`energy/`, `hvac/`, `occupancy/`, …).
 - `lib/ha.nix` — helpers (`sensor.*`, `genId`, …) for building Home Assistant entity attrsets. Use these instead of hand-writing entity dicts.
+- `lib/mqtt-discovery.nix` — shared MQTT discovery payload & hardened systemd unit builders used by `*2mqtt` services and `blocky.nix`.
+- `ext/` — runtime shell scripts invoked by systemd units (`*2mqtt.sh`, `mqtt-lib.sh`, `photoprism-prioritize.sh`).
 - `pkgs/` — vendored package definitions for things not in nixpkgs or pinned to a specific version.
 - `manual/` — notes and one-off SQL/JSON; not imported by Nix.
 
@@ -63,9 +63,9 @@ The flake's `nixosConfigurations` are keyed by hostname (`nhtpc`, `nnas`), so `-
 
 Secrets live in a **separate git repo** at `/etc/nixos/secrets`, pulled in as the `secrets` flake input (`git+file:///etc/nixos/secrets`). They are exposed via `config.secrets.*` (e.g. `config.secrets.wireguard.nhtpc.private`, `config.secrets.ssh.<name>.pub`, `config.secrets.cloudflare.*`). Never inline credentials — extend the secrets repo and reference `config.secrets`.
 
-## Disk abstraction (`disks.nix`)
+## Disk abstraction (`modules/disks.nix`)
 
-`disks.nix` defines an options module: each host declares `disks.root`, `disks.data`, and `disks.btrfs.volumes` (with `disks.btrfs.snapshots.monthly.volumes`). From those, the module generates:
+`modules/disks.nix` defines an options module: each host declares `disks.root`, `disks.data`, and `disks.btrfs.volumes` (with `disks.btrfs.snapshots.monthly.volumes`). From those, the module generates:
 - `services.smartd` device list
 - `fileSystems."/media/<volume>"` btrfs subvolume mounts
 - `systemd.services.btrfs-backup-nightly` / `btrfs-backup-monthly` snapshots into `/media/disks/backup/<volume>/`
@@ -73,7 +73,7 @@ Secrets live in a **separate git repo** at `/etc/nixos/secrets`, pulled in as th
 
 When adding/removing data disks or btrfs volumes, edit the host file's `disks = { … }` block — don't hand-roll `fileSystems` entries.
 
-## Health monitoring (`services/server-health2mqtt.nix`)
+## Health monitoring (`services/monitoring/server-health2mqtt.nix`)
 
 `nhtpc` and `nnas` publish their own health to MQTT for Home Assistant, retained, under
 `system/network/server/<host>/`:
@@ -158,7 +158,7 @@ retained payloads, so recreated entities repopulate at once rather than sitting 
 next slow-tier run, which for a sleeping disk could be days.
 
 A **"Server health" dashboard** (`smarthome/dashboards/server-health.yaml`) is registered from
-`smarthome/system/servers.nix` as an additional YAML-mode dashboard at `/server-health` — the
+`smarthome/dashboards.nix` as an additional YAML-mode dashboard at `/server-health` — the
 default dashboard stays storage-mode and UI-editable. It uses the sections view type, unlike the
 older masonry dashboards in that directory. Being YAML mode it is **not editable in the UI**: edit
 the file and switch. It is **copied** into `/var/lib/hass/dashboards/` and touched, not symlinked
@@ -183,7 +183,7 @@ again and reads as cramped. The accepted trade-off is that metric groups do not 
 two columns, since nhtpc has 4 disks and nnas 3. Note HA requires the dashboard's url_path to
 contain a hyphen.
 
-`services/blocky.nix` publishes DNS stats the same way, on `nhtpc` only, retained under
+`services/network/blocky.nix` publishes DNS stats the same way, on `nhtpc` only, retained under
 `system/network/blocky`: hourly cached/blocked/resolved deltas, cumulative totals
 (`total_increasing`), cache/denylist sizes, blocklist refresh time, and a `problem` sensor whose
 attributes carry the whole record. Source is blocky's own Prometheus endpoint (`blocky.settings.prometheus`,
@@ -197,7 +197,7 @@ sudo systemctl start blocky-stats2mqtt-discovery  # recreate them
 
 **`blocked` counts ad/tracker filtering only.** The catch-all denylist group named by
 `devicesWithoutInternetGroup` (`everything`) is not filtering — it is the deliberate internet cutoff
-for devices declared `internet = false` in `home-network.nix`, and those devices retry their
+for devices declared `internet = false` in `modules/home-network.nix`, and those devices retry their
 unreachable cloud endpoints forever. The Tuya car charger alone asks for `h3-eu.iot-dns.com` every
 ~5s, ~740 blocks/hour around the clock, which was ~90% of the raw blocked count and made the sensor
 useless as a measure of ad blocking. Blocks from that group are published separately as
@@ -205,7 +205,7 @@ useless as a measure of ad blocking. Blocks from that group are published separa
 `blocked_pct` and `cache_hit_pct` — a cut-off device's NXDOMAIN can never be cached and was never a
 filtering decision, so leaving it in drags both rates toward one device's retry interval. `queries`
 still counts every query blocky answered, cutoff blocks included. The group name is defined once in
-`services/blocky.nix` and reaches the script as `BS_DEVICES_WITHOUT_INTERNET_GROUPS`, so a new
+`services/network/blocky.nix` and reaches the script as `BS_DEVICES_WITHOUT_INTERNET_GROUPS`, so a new
 cutoff group needs no script edit.
 
 Its problem sensor feeds the same "Server health" notification — `smarthome/system/servers.nix`
@@ -213,12 +213,12 @@ matches `system_network_(server_|blocky_)`. Alerts are on *growth* (a blocklist 
 failed in the last hour), never on the cumulative counter, for the same reason as the reallocated
 baselines.
 
-`services/wireguard2mqtt.nix` does the same for the VPN hub, on `nhtpc` only (the hub is the only
+`services/monitoring/wireguard2mqtt.nix` does the same for the VPN hub, on `nhtpc` only (the hub is the only
 host that can see peer state), retained under `system/network/wireguard` with one record per peer at
 `system/network/wireguard/peer/<name>`. Each peer is an HA child device of the hub via `via_device`,
 the same shape as the per-disk devices. The peer list is read from
 `networking.wireguard.interfaces.wg0.peers` itself, so peers are declared exactly once — in
-`computers/nhtpc.nix` — and adding one needs no change to the module, the script, or the dashboard
+`modules/home-network.nix` — and adding one needs no change to the module, the script, or the dashboard
 (the dashboard discovers peers with `auto-entities` on the entity-id shape). Same discovery/purge
 pair:
 
@@ -260,12 +260,12 @@ to just that. The first field of `wg show <iface> dump`'s first line is the inte
 key**; the script reads that line only for the listen port, and no key material of any kind — private,
 public or preshared — is ever published.
 
-`services/network2mqtt.nix` (`nhtpc` only) is the home for network-path measurements; today that
+`services/monitoring/network2mqtt.nix` (`nhtpc` only) is the home for network-path measurements; today that
 is one thing, a ping probe. Every minute it sends 10 pings (0.2 s apart) to each fixed target and
 publishes RTT and loss under `system/network/latency`, one record per target at
 `system/network/latency/target/<name>`. It exists to watch a flaky cable node: the modem's DOCSIS
 counters say how the line *looks*, this says how it *feels*. Targets are declared in
-`services/network2mqtt.nix`: 1.1.1.1 (Cloudflare), 8.8.8.8 (Google), 9.9.9.9 (Quad9), 86.54.11.100
+`services/monitoring/network2mqtt.nix`: 1.1.1.1 (Cloudflare), 8.8.8.8 (Google), 9.9.9.9 (Quad9), 86.54.11.100
 (DNS4EU), 208.67.222.222 (OpenDNS), 94.140.14.14 (AdGuard), 212.224.255.253 (Orange BE), the cable
 gateway, and `nnas.wg` which rides the same
 uplink inside WireGuard. The gateway is the modem's WAN-lease gateway, the CMTS at the node (the
@@ -277,7 +277,7 @@ change. The dashboard discovers them by entity-id shape, so adding one needs no 
 change. No ping sample is skipped: the first-packet penalty is ARP/route warmup and this host talks
 to the modem constantly; 10 samples is what keeps one lost packet (10%) under the 20% problem line.
 A future area goes under its own `system/network/<area>` topic with its own line in the broker ACL
-in `services/mosquitto.nix`. Three entities per target (reachable, `rtt`, `loss`); min/max/
+in `services/smarthome/mosquitto.nix`. Three entities per target (reachable, `rtt`, `loss`); min/max/
 jitter are attributes of the connectivity sensor. `loss` is never null so it survives an outage on
 a graph; `rtt` is null while nothing answers. Only targets with `alert = true` can raise a problem
 (the ISP hop does not — carrier routers deprioritise ICMP), judged per run against
@@ -293,10 +293,10 @@ sudo systemctl start network2mqtt-purge      # drop the HA entities
 sudo systemctl start network2mqtt-discovery  # recreate them
 ```
 
-`services/hw-health-report.nix` (monthly email, `nhtpc` only) is intentionally still in place:
+`services/monitoring/hw-health-report.nix` (monthly email, `nhtpc` only) is intentionally still in place:
 HA runs on nhtpc, so if nhtpc is down there is no one to alert. Keep a mail path for that case.
 
-## Auto-upgrade (`services/auto-upgrade.nix`)
+## Auto-upgrade (`services/ops/auto-upgrade.nix`)
 
 Nightly **leader / follower** timers (±delay 10m) so only one host advances flake inputs. **Every host switches itself** — the leader publishes a lock, it never drives a switch on another machine:
 
@@ -317,7 +317,7 @@ On build/switch failure the leader discards `flake.lock` changes and records a f
 
 ## Available tooling
 
-System-wide packages you can assume exist on every host: `git` (gitMinimal), `iotop`, `htop`, `powertop`, `tmux`, `tree`, `jq`, `onedrive`, `esphome` (from `nixpkgs-unstable`), `claude-code` (from `software.nix`), plus `hass-cli` (Home Assistant CLI, on `nhtpc`). And the standard NixOS base (`nix`, `nixos-rebuild`, `systemctl`, `journalctl`, `coreutils`, `bash`).
+System-wide packages you can assume exist on every host: `git` (gitMinimal), `iotop`, `htop`, `powertop`, `tmux`, `tree`, `jq`, `onedrive`, plus `esphome` (from `nixpkgs-unstable`), `claude-code` (from `profiles/dev-packages.nix`), and `hass-cli` (Home Assistant CLI, on `nhtpc`). And the standard NixOS base (`nix`, `nixos-rebuild`, `systemctl`, `journalctl`, `coreutils`, `bash`).
 
 For anything else, **don't install it system-wide** — run it ad-hoc via `nix-shell`:
 
@@ -326,11 +326,11 @@ nix-shell -p ripgrep fd --run 'rg ...'
 nix-shell -p sqlite --run 'sqlite3 /path/to.db ...'
 ```
 
-Only add to `environment.systemPackages` in `software.nix` if the tool needs to be persistently available across sessions/reboots; otherwise prefer `nix-shell -p`.
+Only add to `environment.systemPackages` in `profiles/base-packages.nix` or `profiles/dev-packages.nix` if the tool needs to be persistently available across sessions/reboots; otherwise prefer `nix-shell -p`.
 
 ## Conventions
 
-- New services: add a module under `services/`, then import it from each `computers/<host>.nix` that should run it. Don't auto-include from `system.nix` — host opt-in is the pattern here.
+- New services: add a module under `services/<domain>/`, then import it from each `computers/<host>.nix` that should run it. Don't auto-include from `profiles/system.nix` — host opt-in is the pattern here.
 - For Home Assistant entities, prefer the helpers in `lib/ha.nix` to keep `unique_id` generation consistent.
 - The `nixpkgs-unstable` channel is available as `pkgs.nixpkgs-unstable.*` via an overlay in `flake.nix` — use it for individual packages that need to be newer (e.g. `esphome`) without bumping the whole system.
 

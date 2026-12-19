@@ -5,52 +5,63 @@
 { config, pkgs, modulesPath, ... }:
 
 {
-  imports =
-    [ # Include the results of the hardware scan.
-      (modulesPath + "/installer/scan/not-detected.nix")
-      ../disks.nix
-      ../home-network.nix
-      ../headless.nix
-      ../system.nix
-      ../services/fail2ban.nix
-      ../software-servers.nix
-      ../software.nix
-      ../users.nix
-      ../users-servers.nix
-      ../powersave.nix
-      ../apps/cloudflare-dyndns.nix
-      ../services/onedrive.nix
-      ../services/mariadb.nix
-      ../services/photoprism.nix
-      #../services/plex.nix
-      #../services/vscode.nix
-      ../services/vscode-server.nix
-      #../services/autogenstudio.nix
-      ../services/nzb.nix
-      ../services/komga.nix
-      ../services/jellyfin.nix
-      ../services/nginx.nix
-      ../services/blocky.nix
-      ../services/lan-device-proxy.nix
-      ../services/dhcp.nix
-      #../services/smb.nix
-      #../services/ollama.nix
-      ../services/sos2mqtt.nix
-      ../services/pylontech2mqtt.nix
-      # ngo deleted -> no remote build clients; nixdist trusted-user removed.
-      #../services/remote-build-host.nix
-      ../services/matomo.nix
-      ../smarthome.nix
-      ../gc.nix
-      ../services/auto-upgrade.nix
-      ../services/hw-health-report.nix
-      ../services/server-health2mqtt.nix
-      ../services/media-rsync.nix
-      ../services/wireguard.nix
-      ../services/wireguard2mqtt.nix
-      ../services/network2mqtt.nix
-      ../services/journal-remote.nix
-    ];
+  imports = [
+    # Include the results of the hardware scan.
+    (modulesPath + "/installer/scan/not-detected.nix")
+
+    # Shared profiles & custom modules
+    ../modules/disks.nix
+    ../modules/cloudflare-dyndns.nix
+    ../profiles/system.nix
+    ../profiles/users.nix
+    ../profiles/base-packages.nix
+    ../profiles/dev-packages.nix
+    ../profiles/powersave.nix
+    ../profiles/gc.nix
+
+    # Network
+    ../services/network/fail2ban.nix
+    ../services/network/nginx.nix
+    ../services/network/blocky.nix
+    ../services/network/lan-device-proxy.nix
+    ../services/network/dhcp.nix
+    ../services/network/wireguard.nix
+
+    # Monitoring
+    ../services/monitoring/hw-health-report.nix
+    ../services/monitoring/server-health2mqtt.nix
+    ../services/monitoring/wireguard2mqtt.nix
+    ../services/monitoring/network2mqtt.nix
+    ../services/monitoring/journal-remote.nix
+
+    # Ops & backups
+    ../services/ops/auto-upgrade.nix
+    ../services/ops/mariadb.nix
+    ../services/ops/media-rsync.nix
+    ../services/ops/onedrive.nix
+    ../services/ops/vscode-server.nix
+
+    # Media & web apps
+    ../services/media/photoprism.nix
+    ../services/media/komga.nix
+    ../services/media/jellyfin.nix
+    ../services/media/matomo.nix
+
+    # Smarthome
+    ../smarthome.nix
+    ../services/smarthome/sos2mqtt.nix
+    ../services/smarthome/pylontech2mqtt.nix
+
+    # Inactive / optional services
+    ../services/nzb.nix
+    #../services/plex.nix
+    #../services/vscode.nix
+    #../services/autogenstudio.nix
+    #../services/smb.nix
+    #../services/ollama.nix
+    # ngo deleted -> no remote build clients; nixdist trusted-user removed.
+    #../services/remote-build-host.nix
+  ];
 
   # Broker is local here.
   serverHealth2mqtt = {
@@ -77,7 +88,7 @@
       { host = "nnas.wg"; flakeAttr = "nnas"; }
     ];
     # nhtpc is the only host running nginx, and the only one that may commit,
-    # so it owns the refresh of the Cloudflare trust list (services/nginx.nix).
+    # so it owns the refresh of the Cloudflare trust list (services/network/nginx.nix).
     cloudflareIpsFile = "data/cloudflare-ips.nix";
     healthCheck = {
       enable = true;
@@ -98,7 +109,6 @@
     };
   };
 
-
   # Use the systemd-boot EFI boot loader.
   boot.loader.systemd-boot.enable = true;
   boot.loader.systemd-boot.memtest86.enable = true;
@@ -111,66 +121,62 @@
     "apm=power_off"
     "acpi=force"
   ];
-  
+
   boot.initrd.availableKernelModules = [ "xhci_pci" "ahci" "nvme" "usb_storage" "usbhid" "sd_mod" ];
   boot.kernelModules = [ "kvm-intel" "coretemp" "nct6775" ];
 
   hardware.cpu.intel.updateMicrocode = true;
 
   networking.hostName = "nhtpc"; # Define your hostname.
-  networking.wireless.enable = false;  # Enables wireless support via wpa_supplicant.
-  
+  networking.wireless.enable = false; # Enables wireless support via wpa_supplicant.
+
   disks = {
     root = "nvme-CT1000P5PSSD8_221036718144";
     data = [
-     "ata-ST5000LM000-2AN170_WCJ0NK0L"
-     "ata-ST5000LM000-2AN170_WCJ19YAA" #-- priority: SMART long + surface scan, then btrfs replace of WD (see /tmp/drive-tests/WCJ19-PRIORITY.txt)
-     "ata-ST5000LM000-2AN170_WCJ1WXQ7"
-     # "ata-WDC_WD50NPJZ-00CBYT0_WD-WX22A93FCD83" # failing media; replace with WCJ19YAA when tests green
+      "ata-ST5000LM000-2AN170_WCJ0NK0L"
+      "ata-ST5000LM000-2AN170_WCJ19YAA" #-- priority: SMART long + surface scan, then btrfs replace of WD (see /tmp/drive-tests/WCJ19-PRIORITY.txt)
+      "ata-ST5000LM000-2AN170_WCJ1WXQ7"
+      # "ata-WDC_WD50NPJZ-00CBYT0_WD-WX22A93FCD83" # failing media; replace with WCJ19YAA when tests green
     ];
     smartd.rootDiskOptions = "-a -f -p -t -o on -n standby,q -s (S/../.././02|L/../../6/03) -W 4,45,50";
 
     btrfs = {
-      volumes = [ 
-       "documents"
-       "media"
-       "archive"
+      volumes = [
+        "documents"
+        "media"
+        "archive"
       ];
       snapshots = {
         monthly.volumes = [
-         "documents"
-         "archive"
+          "documents"
+          "archive"
         ];
       };
     };
   };
-  
+
   fileSystems."/" = {
     device = "/dev/disk/by-label/nixos";
     fsType = "ext4";
-    options = ["noatime" "discard" ];
+    options = [ "noatime" "discard" ];
   };
-  
+
   fileSystems."/boot" = {
     device = "/dev/disk/by-label/boot";
     fsType = "vfat";
     options = [ "umask=0077" ];
   };
 
-  
   swapDevices = [
     { device = "/dev/disk/by-label/swap"; }
-  ];  
+  ];
 
   nix.settings.max-jobs = 2;
   nix.settings.cores = 2;
 
-  # The global useDHCP flag is deprecated, therefore explicitly set to false here.
-  # Per-interface useDHCP will be mandatory in the future, so this generated config
-  # replicates the default behaviour.
-  networking.useDHCP = false;
-  # eno1 is now static: nhtpc runs the LAN's DHCP server (services/dhcp.nix)
+  # eno1 is static: nhtpc runs the LAN's DHCP server (services/network/dhcp.nix)
   # and can't be a DHCP client of itself.
+  networking.useDHCP = false;
   networking.interfaces.eno1 = {
     useDHCP = false;
     ipv4.addresses = [
@@ -185,14 +191,6 @@
   # enp1s0 is unplugged; keep DHCP disabled (inherited from networking.useDHCP = false)
   # to avoid 30s carrier-wait timeouts at boot.
 
-  # Reject DHCP option 24 (path_mtu_aging_timeout) — router sends malformed values
-  # causing constant "dhcp_envoption 24.0/3: malformed embedded option" errors
-  networking.dhcpcd.extraConfig = ''
-    nooption path_mtu_aging_timeout
-  '';
-  
-
-
   services.cloudflare-dyndns-nathan = {
     enable = true;
     authEmail = config.secrets.cloudflare.authEmail;
@@ -204,28 +202,9 @@
 
   hardware.bluetooth.enable = true;
 
-  # Enable sound.
-  # sound.enable = true;
-  # hardware.pulseaudio.enable = true;
-
-  # Enable touchpad support (enabled default in most desktopManager).
-  # services.xserver.libinput.enable = true;
-
-  # Some programs need SUID wrappers, can be configured further or are
-  # started in user sessions.
-  # programs.mtr.enable = true;
-  # programs.gnupg.agent = {
-  #   enable = true;
-  #   enableSSHSupport = true;
-  # };
-
   # This value determines the NixOS release from which the default
   # settings for stateful data, like file locations and database versions
-  # on your system were taken. It‘s perfectly fine and recommended to leave
+  # on your system were taken. It's perfectly fine and recommended to leave
   # this value at the release version of the first install of this system.
-  # Before changing this value read the documentation for this option
-  # (e.g. man configuration.nix or on https://nixos.org/nixos/options.html).
   system.stateVersion = "20.09"; # Did you read the comment?
-
 }
-

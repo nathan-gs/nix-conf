@@ -71,43 +71,9 @@ let
   '';
 in
 {
-  # The dashboard file has to live under HA's config dir for `filename:` to
-  # resolve, and the NixOS module only manages configuration.yaml — so link it
-  # in. Read-only from HA's side, which is what YAML mode wants anyway.
-  systemd.tmpfiles.rules = [
-    "d /var/lib/hass/dashboards 0750 hass hass -"
-  ];
-
-  # Copy, with a fresh mtime — deliberately NOT a symlink into the store.
-  #
-  # HA caches a YAML dashboard and invalidates the cache by comparing
-  # `os.path.getmtime(path)` against when it last read the file. getmtime
-  # follows symlinks, and every file in /nix/store has mtime epoch 1 (1970), so
-  # a symlinked dashboard is *never* considered newer: the cached copy from the
-  # last HA start is served forever, and edits only appear after restarting HA.
-  #
-  # Copying and touching gives the file a current mtime, so HA notices on the
-  # next dashboard load and picks up the change without a restart.
-  system.activationScripts.serverHealthDashboard = ''
-    install -D -m 0644 ${../dashboards/server-health.yaml} \
-      /var/lib/hass/dashboards/server-health.yaml
-    touch /var/lib/hass/dashboards/server-health.yaml
-  '';
-
+  # Dashboard registration for smarthome/dashboards/server-health.yaml lives in
+  # smarthome/dashboards.nix alongside all other YAML dashboards.
   services.home-assistant.config = {
-
-    # An *additional* dashboard: the default one stays storage-mode and
-    # UI-editable. url_path must contain a hyphen — HA rejects a single-word
-    # path here. YAML-mode dashboards cannot be edited in the UI; edit
-    # smarthome/dashboards/server-health.yaml and switch.
-    lovelace.dashboards."server-health" = {
-      mode = "yaml";
-      title = "Server health";
-      icon = "mdi:server";
-      show_in_sidebar = true;
-      filename = "dashboards/server-health.yaml";
-    };
-
     template = [
       {
         binary_sensor = [

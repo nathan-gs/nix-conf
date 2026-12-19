@@ -48,19 +48,11 @@ in
     };
   };
 
-  # Uses the shared internal wildcard cert (services/nginx.nix) so z2m's
+  # Uses the shared internal wildcard cert (services/network/nginx.nix) so z2m's
   # hostname is not leaked in public Certificate Transparency logs. There is
   # deliberately no public z2m.nathan.gs: the frontend has no auth.
-  services.nginx.virtualHosts."z2m.l.nathan.gs" = {
-    forceSSL = true;
-    useACMEHost = "internal-wildcard";
-    serverAliases = [ "z2m.wg.nathan.gs" ];
-    # No public name and no auth on the frontend, so the source ACL is the
-    # only gate.
-    extraConfig = config.homeNetwork.nginxLanOnly;
-    locations."/" = {
-      proxyPass = "http://127.0.0.1:${toString frontendPort}";
-      proxyWebsockets = true; # the frontend talks to z2m over a websocket
-    };
+  services.nginx.internalProxies.z2m = {
+    port = frontendPort;
+    websockets = true;
   };
 }

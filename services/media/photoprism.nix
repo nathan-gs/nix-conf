@@ -36,15 +36,8 @@
   };
 
   # Public cert covers only photoprism.nathan.gs; internal .l/.wg names use
-  # the shared wildcard cert (services/nginx.nix).
-  security.acme.certs."photoprism.nathan.gs" = {
-    group = "nginx";
-    dnsProvider = "cloudflare";
-    environmentFile = pkgs.writeText "acme-photoprism-cloudflare-env" ''
-      CLOUDFLARE_EMAIL=${config.secrets.cloudflare.authEmail}
-      CLOUDFLARE_API_KEY=${config.secrets.cloudflare.authKey}
-    '';
-  };
+  # the shared wildcard cert (services/network/nginx.nix).
+  services.nginx.cloudflareAcmeDomains = [ "photoprism.nathan.gs" ];
 
   # Public vhost (needed for corporate-VPN laptops that cannot reach LAN/WG).
   # Gated by Cloudflare-only origin check + HTTP Basic Auth.
@@ -57,47 +50,22 @@
     '';
     locations."/" = {
       proxyPass = "http://127.0.0.1:2342";
-      proxyWebsockets = true; # needed if you need to use WebSocket
-      extraConfig = ''
-        proxy_ssl_server_name on;
-      '';
+      proxyWebsockets = true;
     };
     locations."/slideshow" = {
       extraConfig = "deny all;";
     };
   };
 
-  # LAN/WireGuard only: no basic auth, reachable over both http and https.
-  # Uses the shared internal wildcard cert (services/nginx.nix).
-  # addSSL (not forceSSL) so port 80 keeps serving instead of redirecting; useACMEHost
-  # alone does not create a TLS listener - hasSSL is set only by addSSL/onlySSL/forceSSL.
-  services.nginx.virtualHosts."photoprism.l.nathan.gs" = {
-    addSSL = true;
-    useACMEHost = "internal-wildcard";
-    serverAliases = [ "photoprism.wg.nathan.gs" ];
-    # This vhost has no basicAuth and PHOTOPRISM_AUTH_MODE is "public", so the
-    # source ACL is the only gate.
-    extraConfig = config.homeNetwork.nginxLanOnly;
-    locations."/" = {
-      proxyPass = "http://127.0.0.1:2342";
-      proxyWebsockets = true; # needed if you need to use WebSocket
-      extraConfig =
-        ''
-          # required when the target is also TLS server with multiple hosts
-          proxy_ssl_server_name on;
-          # required when the server wants to use HTTP Authentication
-        '';
-    };
-    locations."/slideshow" = {
+  # LAN/WireGuard only: no basic auth, reachable over both http and https
+  # (forceSSL = false -> addSSL). Uses the shared internal wildcard cert.
+  services.nginx.internalProxies.photoprism = {
+    port = 2342;
+    websockets = true;
+    forceSSL = false;
+    extraLocations."/slideshow" = {
       proxyPass = "http://127.0.0.1:${toString config.services.photoprism-slideshow.port}";
-      extraConfig =
-        ''
-          # required when the target is also TLS server with multiple hosts
-          proxy_ssl_server_name on;
-          # required when the server wants to use HTTP Authentication
-        '';
     };
-
   };
 
   services.photoprism-slideshow = {
@@ -123,10 +91,10 @@
 
 
   systemd.services.photoprism-prioritize = {
-    description = "Power Save scripts";
+    description = "Dynamically adjust PhotoPrism CPUQuota based on recent activity";
     wantedBy = [ "multi-user.target" ];
     path = [ pkgs.gawk pkgs.busybox ];
-    script = ''source ${./photoprism-prioritize.sh}'';
+    script = ''source ${../../ext/photoprism-prioritize.sh}'';
   };
 
   services.mysql = {

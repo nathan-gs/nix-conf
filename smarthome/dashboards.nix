@@ -11,6 +11,7 @@ let
     { url = "dashboard-maintenance"; title = "Maintenance"; icon = "mdi:wrench"; file = "maintenance.yaml"; }
     { url = "room-control"; title = "Room Control"; icon = "mdi:home"; file = "room_control.yaml"; }
     { url = "dashboard-battery"; title = "Battery"; icon = "mdi:home-battery"; file = "battery.yaml"; }
+    { url = "server-health"; title = "Server health"; icon = "mdi:server"; file = "server-health.yaml"; }
   ];
 in
 {

@@ -9,27 +9,10 @@ let
   secretsDir = "/etc/nixos/secrets";
   hostname = config.networking.hostName;
 
-  # Repo sync (leader → followers over WireGuard) reuses the nhtpc-backup
-  # key already authorized on nnas for media-rsync.
+  # Repo sync (leader → followers over WireGuard) reuses the shared
+  # nhtpc-backup SSH key (modules/nhtpc-backup-ssh.nix).
   hasRemotes = cfg.syncRemotes != [ ];
-  stateDir = "/var/lib/nixos-auto-upgrade";
-  identityFile = "${stateDir}/id_ed25519";
-  knownHostsFile = "${stateDir}/known_hosts";
-
-  identitySource = pkgs.writeText "auto-upgrade-id_ed25519" config.secrets.ssh.nhtpc-backup.private;
-  knownHostsSource = pkgs.writeText "auto-upgrade-known_hosts" ''
-    nnas.wg ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAINuzacgoV7F8Ep4qwnovJZIDOoSea2mrghb7E2LNWFJz
-    10.73.221.2 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAINuzacgoV7F8Ep4qwnovJZIDOoSea2mrghb7E2LNWFJz
-  '';
-
-  sshOpts = lib.concatStringsSep " " [
-    "-i ${identityFile}"
-    "-o IdentitiesOnly=yes"
-    "-o UserKnownHostsFile=${knownHostsFile}"
-    "-o StrictHostKeyChecking=yes"
-    "-o BatchMode=yes"
-    "-o ConnectTimeout=30"
-  ];
+  sshOpts = lib.concatStringsSep " " config.nhtpcBackupSsh.sshOpts;
 
   remoteFlakeAttrs = map (r: r.flakeAttr) cfg.syncRemotes;
 
@@ -575,6 +558,8 @@ let
   '';
 in
 {
+  imports = [ ../../modules/nhtpc-backup-ssh.nix ];
+
   options.autoUpgrade = {
     updateFlake = mkOption {
       type = types.bool;
@@ -760,14 +745,7 @@ in
       }
     ];
 
-    system.activationScripts.auto-upgrade-credentials = mkIf hasRemotes (
-      lib.stringAfter [ "users" ] ''
-        mkdir -p ${stateDir}
-        chmod 700 ${stateDir}
-        ${pkgs.coreutils}/bin/install -m 0600 ${identitySource} ${identityFile}
-        ${pkgs.coreutils}/bin/install -m 0644 ${knownHostsSource} ${knownHostsFile}
-      ''
-    );
+    nhtpcBackupSsh.enable = mkIf hasRemotes true;
 
     systemd.services.nixos-auto-upgrade = {
       description =

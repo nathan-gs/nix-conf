@@ -6,7 +6,7 @@
     after = [ "network.target" "mosquitto.service" ];
     serviceConfig = {
       ExecStart = lib.concatStringsSep " " [
-        ''${(pkgs.callPackage ../pkgs/pylontech2mqtt.nix {})}/bin/pylontech2mqtt''
+        ''${(pkgs.callPackage ../../pkgs/pylontech2mqtt.nix {})}/bin/pylontech2mqtt''
         ''--port "/dev/serial/by-id/usb-1a86_USB2.0-Ser_-if00-port0"''
         ''--addresses "2,3"''
         ''--mqtt-topic-prefix "pylontech/"''

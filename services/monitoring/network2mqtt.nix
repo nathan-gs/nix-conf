@@ -1,27 +1,12 @@
 # network2mqtt — network-path measurements into Home Assistant over MQTT. Today
 # that is one thing: a few pings a minute to fixed targets, under
-# system/network/latency. The name is general because more may join it (each
-# area under its own system/network/<area> topic and ACL line).
-#
-# Added to watch a flaky cable node: the modem's DOCSIS counters say how
-# the line looks, this says how it *feels*, and the two together tell a bad
-# node apart from a bad modem or a bad upstream.
-#
-# Same shape as wireguard2mqtt and blocky-stats2mqtt: retained records, MQTT
-# discovery generated here from the target list, problems judged on the host.
-# Kept deliberately light — this runs every minute, so it keeps no local state,
-# logs nothing on success, and publishes three entities per target.
-#
-# Why not HA's own `ping` integration: since 2024 it is a UI config entry only,
-# so it cannot live in this repo; its latency is an attribute of a binary
-# sensor, so graphing it needs template sensors anyway; and its interval is
-# fixed at 5 minutes with no loss figure, which is too coarse for an
-# intermittent fault.
+# system/network/latency.
 { config, pkgs, lib, ... }:
 let
+  mqtt = import ../../lib/mqtt-discovery.nix { inherit lib pkgs; };
   cfg = config.network2mqtt;
 
-  script = ../ext/network2mqtt.sh;
+  script = ../../ext/network2mqtt.sh;
 
   # name<TAB>host<TAB>alert
   targetsFile = pkgs.writeText "network2mqtt-targets" (
@@ -29,8 +14,6 @@ let
       (t: "${t.name}\t${t.host}\t${if t.alert then "1" else "0"}\n")
       cfg.targets
   );
-
-  genId = id: lib.toLower (builtins.replaceStrings [ "/" "." " " "-" ] [ "_" "_" "_" "_" ] id);
 
   hubDevice = {
     identifiers = [ "latency" ];
@@ -47,45 +30,10 @@ let
     via_device = "latency";
   };
 
-  # entity_id comes from default_entity_id, which HA honours only when the
-  # entity is created — renaming a target or a key means network2mqtt-purge
-  # then -discovery, not just a switch.
-  mkEntity =
-    { component ? "sensor"
-    , topic
-    , device
-    , key
-    , label
-    , valueTemplate ? "{{ value_json.${key} }}"
-    , nullable ? false
-    , extra ? { }
-    }:
-    let id = genId "${topic}.${key}";
-    in {
-      topic = "homeassistant/${component}/${id}/config";
-      payload = {
-        inherit device;
-        name = label;
-        unique_id = id;
-        default_entity_id = "${component}.${id}";
-        state_topic = topic;
-        value_template = valueTemplate;
-        expire_after = cfg.expireSeconds;
-      }
-      // lib.optionalAttrs nullable {
-        availability_topic = topic;
-        availability_template =
-          "{{ 'online' if value_json.${key} is defined and value_json.${key} is not none else 'offline' }}";
-      }
-      // extra;
-    };
+  mkEntity = args: mqtt.mkEntity ({ expireAfter = cfg.expireSeconds; } // args);
 
   # Three per target: reachable, loss and average RTT. min/max/jitter ride
-  # along as attributes of the connectivity sensor — one glance away, without
-  # three more entities per target to keep an eye on. `loss` is never null (a
-  # dead target truthfully has 100% loss), so it is the entity that can safely
-  # be graphed across an outage; `rtt` is null while nothing answers and goes
-  # unavailable for that stretch, which is the honest answer.
+  # along as attributes of the connectivity sensor.
   targetEntities = t:
     let
       topic = "${cfg.topic}/target/${t.name}";
@@ -140,29 +88,22 @@ let
           icon = "mdi:lan-connect";
         };
       })
-      # Only targets with `alert = true` can set this — see the script.
-      (e {
-        component = "binary_sensor";
-        key = "problem";
-        label = "Problem";
-        valueTemplate = "{{ 'ON' if value_json.problem_count | int(0) > 0 else 'OFF' }}";
-        extra = {
-          device_class = "problem";
-          payload_on = "ON";
-          payload_off = "OFF";
-          json_attributes_topic = cfg.topic;
-        };
+      (mqtt.mkProblem {
+        topic = cfg.topic;
+        device = hubDevice;
+        expireAfter = cfg.expireSeconds;
       })
     ];
 
   discoveryFile = pkgs.writeText "network2mqtt-discovery.json"
     (builtins.toJSON (hubEntities ++ lib.concatMap targetEntities cfg.targets));
 
-  mkUnit = { description, mode, quiet ? false }: {
-    inherit description;
+  mkUnit = { description, mode, quiet ? false }: mqtt.mkUnit {
+    inherit description mode quiet script;
+    timeoutStartSec = "1min";
     path = [ pkgs.bash pkgs.coreutils pkgs.gnused pkgs.jq pkgs.mosquitto pkgs.iputils ];
     environment = {
-      MQTT_LIB = "${../ext/mqtt-lib.sh}";
+      MQTT_LIB = "${../../ext/mqtt-lib.sh}";
       N2M_TOPIC = cfg.topic;
       N2M_BROKER = cfg.broker;
       N2M_PORT = toString cfg.port;
@@ -175,33 +116,13 @@ let
       N2M_LOSS_PROBLEM_PCT = toString cfg.lossProblemPct;
       N2M_RTT_PROBLEM_MS = toString cfg.rttProblemMs;
     };
-    serviceConfig = {
-      Type = "oneshot";
-      ExecStart = "${pkgs.bash}/bin/bash ${script} ${mode}";
-      Nice = 19;
-      # A monitor must never be the reason the box is unhealthy.
-      TimeoutStartSec = "1min";
-      # ping opens a raw ICMP socket, which is CAP_NET_RAW; nothing else here
-      # needs a capability, hence the bounding set.
+    extraServiceConfig = {
+      # ping opens a raw ICMP socket (CAP_NET_RAW); nothing else needs a cap.
       CapabilityBoundingSet = [ "CAP_NET_RAW" ];
-      PrivateTmp = true;
-      ProtectHome = true;
       ProtectSystem = "strict";
       ProtectKernelModules = true;
       ProtectControlGroups = true;
-      RestrictRealtime = true;
-      RestrictSUIDSGID = true;
       MemoryDenyWriteExecute = true;
-      SystemCallArchitectures = "native";
-    }
-    # A one-minute timer would otherwise write two "Started/Finished" journal
-    # lines a minute onto root flash. The script's own stderr is still seen:
-    # SyslogLevel lifts its output to warning, which LogLevelMax lets through —
-    # the trap wireguard2mqtt documents (failures swallowed by LogLevelMax)
-    # does not apply.
-    // lib.optionalAttrs quiet {
-      LogLevelMax = "warning";
-      SyslogLevel = "warning";
     };
   };
 in
@@ -252,14 +173,7 @@ in
     count = mkOption {
       type = types.int;
       default = 10;
-      description = ''
-        Pings per target per run. Ten rather than five so a single lost packet
-        is 10% — visible on the loss graph, but under the problem threshold.
-        No sample is skipped: the "first ping is slow" effect comes from ARP or
-        route-cache warmup, and this host talks to the modem constantly, so
-        there is nothing cold to warm; dropping a sample would only hide the
-        intermittent loss this exists to catch.
-      '';
+      description = "Pings per target per run.";
     };
 
     pingInterval = mkOption {
@@ -271,7 +185,7 @@ in
     lossProblemPct = mkOption {
       type = types.int;
       default = 20;
-      description = "Loss in one run at or above which an alerting target is a problem. With 10 pings, 20% is two lost packets.";
+      description = "Loss in one run at or above which an alerting target is a problem.";
     };
 
     rttProblemMs = mkOption {
@@ -295,16 +209,6 @@ in
 
   config = lib.mkMerge [
     {
-      # Ping probe for the cable connection. `gateway` is the far end of the cable
-      # segment: the gateway of the modem's WAN DHCP lease, i.e. the CMTS at the
-      # node. It does not show in traceroute (it sends no TTL-exceeded) but answers
-      # echo directly, and it is what tells "the node is bad" from "the internet is
-      # bad". The modem reports the current value as
-      # sensor.system_network_system_network_router_orange_cga_dhcp_ipaddressgw;
-      # a new lease can move it, so the dashboard flags a mismatch with this
-      # constant. It does not alert, because carrier gear deprioritises ICMP.
-      # nnas.wg rides the same uplink inside WireGuard, so a problem on every
-      # target but not there points at DNS or routing rather than the line.
       network2mqtt = {
         enable = lib.mkDefault true;
         password = lib.mkDefault config.secrets.mqtt.users.network2mqtt.password;
@@ -329,9 +233,6 @@ in
           quiet = true;
         })
         {
-          # `after` without `wants` draws an evaluation warning; the timer's
-          # 2-minute OnBootSec is what really waits for the network, this just
-          # orders a boot-time run behind the broker.
           after = [ "network-online.target" "mosquitto.service" ];
           wants = [ "network-online.target" ];
         };
@@ -347,27 +248,14 @@ in
         };
       };
 
-      systemd.services.network2mqtt-discovery = lib.recursiveUpdate
-        (mkUnit {
-          description = "network2mqtt: publish Home Assistant MQTT discovery";
-          mode = "discovery";
-        })
-        {
-          wantedBy = [ "multi-user.target" ];
-          after = [ "network-online.target" "mosquitto.service" ];
-          wants = [ "network-online.target" ];
-          serviceConfig = {
-            Restart = "on-failure";
-            RestartSec = "30s";
-          };
-        };
+      systemd.services.network2mqtt-discovery = mqtt.mkDiscoveryService {
+        inherit mkUnit;
+        name = "network2mqtt";
+      };
 
-      # Manual, never timed. Needed after renaming a target or changing a key,
-      # and after removing a target whose retained config would otherwise keep
-      # its entities alive forever.
-      systemd.services.network2mqtt-purge = mkUnit {
-        description = "network2mqtt: purge Home Assistant MQTT discovery";
-        mode = "purge";
+      systemd.services.network2mqtt-purge = mqtt.mkPurgeService {
+        inherit mkUnit;
+        name = "network2mqtt";
       };
     })
   ];
