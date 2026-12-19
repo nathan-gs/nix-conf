@@ -2,6 +2,12 @@ map
   (v: v // {
     type = "metering_plug";
     homeassistant = {};
+    # Reply to Tuya/Nous time-sync requests so plugs stop repeatedly polling.
+    time_start = "1970";
+    # Collapse back-to-back multi-attribute reports into one MQTT publish
+    # while keeping switch state changes immediate.
+    debounce = 2;
+    debounce_ignore = [ "state" ];
     #homeassistant.child_lock = null;
     #filtered_attributes = [ "child_lock" ];
   })

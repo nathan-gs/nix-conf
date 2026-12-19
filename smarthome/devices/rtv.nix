@@ -8,6 +8,7 @@ map
     type = "rtv";
     homeassistant = { } // builtins.listToAttrs (map (vf: { name = vf; value = null; }) filteredAttributes);
     filtered_attributes = filteredAttributes;
+    debounce = 2;
     optimistic = false;
     availability = true;
   })

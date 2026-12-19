@@ -24,5 +24,9 @@ map
       name = "cirkel";
       ieee = "0xa4c138a92f204b18";
       floor = "garden";
+      # Nous A1Z (Tuya-based): answer time-sync requests & collapse burst reports.
+      time_start = "1970";
+      debounce = 2;
+      debounce_ignore = [ "state" ];
     }
   ]
