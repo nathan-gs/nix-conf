@@ -108,6 +108,25 @@ in
             state = ''{{ states('sensor.living_audio_input_format') in ['DTS 5.1'] }}'';
             delay_off = "00:00:45";
           }
+          {
+            # Shared "living room active" signal driving both the fotokader
+            # kiosk brightness (appliances/kiosk.nix) and the kerstboom
+            # (appliances/lights.nix).
+            name = "floor0/living/active";
+            unique_id = "floor0_living_active";
+            state = ''
+              {% set living_in_use = is_state('input_boolean.floor0_living_in_use', 'on') %}
+              {% set anyone_home = is_state('binary_sensor.anyone_home', 'on') %}
+              {% set is_weekday = now().isoweekday() < 6 %}
+              {% set holiday_at_home = is_state('input_boolean.holiday_at_home', 'on') %}
+              {% set workday = is_weekday and not holiday_at_home %}
+              {% set t = now().hour * 60 + now().minute %}
+              {% set active_start = 17 * 60 if workday else 8 * 60 %}
+              {% set active = t >= active_start and t < (23 * 60 + 30) %}
+              {{ living_in_use or (anyone_home and active) }}
+            '';
+            device_class = "occupancy";
+          }
           (mkHomeAloneInUse "floor0" "bureau")
           (mkHomeAloneInUse "floor1" "nikolai")
         ];

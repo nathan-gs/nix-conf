@@ -22,7 +22,36 @@
               offset = "00:30:00";
             }
           ];
-          entities = [ "light.garden_voordeur_light_plug_cirkel_l1" "light.floor0_living_light_plug_kerstboom_l1" ];
+          entities = [ "light.garden_voordeur_light_plug_cirkel_l1" ];
+        })
+      ++
+      (ha.automationOnOff "floor0/living/light/kerstboom"
+        {
+          triggersOn = [
+            (ha.trigger.on "binary_sensor.floor0_living_active")
+            { platform = "homeassistant"; event = "start"; }
+            {
+              platform = "state";
+              entity_id = "light.floor0_living_light_plug_kerstboom_l1";
+              from = "unavailable";
+            }
+          ];
+          conditionsOn = [
+            (ha.condition.on "binary_sensor.floor0_living_active")
+          ];
+          triggersOff = [
+            (ha.trigger.off "binary_sensor.floor0_living_active")
+            { platform = "homeassistant"; event = "start"; }
+            {
+              platform = "state";
+              entity_id = "light.floor0_living_light_plug_kerstboom_l1";
+              from = "unavailable";
+            }
+          ];
+          conditionsOff = [
+            (ha.condition.off "binary_sensor.floor0_living_active")
+          ];
+          entities = [ "light.floor0_living_light_plug_kerstboom_l1" ];
         })
       ++
       (ha.automationOnOff "floor0/living/lights"
