@@ -322,7 +322,10 @@ in
           }
         ];
         action =
-          map (x: (ha.action.mqtt_publish "${x}/get" "?3" false)) [
+          lib.concatMap (x: [
+            (ha.action.mqtt_publish "${x}/get" "?3" false)
+            (ha.action.delay "0:00:02")
+          ]) [
             "ebusd/370/DisplayedHc1RoomTempDesired"
             "ebusd/370/DisplayedRoomTemp"
             "ebusd/370/Hc1OPMode"
@@ -337,9 +340,6 @@ in
             "ebusd/bai/Flame"
             "ebusd/bai/WP"
             "ebusd/bai/Status01"
-          ]
-          ++ [
-            (ha.action.delay "0:00:05")
           ];
         mode = "queued";
       }
