@@ -23,6 +23,14 @@ else
   FAILED=$(( FAILED + 1 ))
 fi
 
+echo "=== test-solar-forecast ==="
+if nix build --no-link "${REPO_ROOT}#checks.x86_64-linux.solar-forecast"; then
+  echo "  PASS: solar-forecast tests"
+else
+  echo "  FAIL: solar-forecast tests" >&2
+  FAILED=$(( FAILED + 1 ))
+fi
+
 if (( FAILED > 0 )); then
   echo "FAILED: ${FAILED} test suite(s) failed" >&2
   exit 1

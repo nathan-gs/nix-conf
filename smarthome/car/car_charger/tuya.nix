@@ -323,7 +323,7 @@
                 {% set solar_a = [0, ((surplus - reserve_w) / 230) | round(0, 'floor') | int] | max %}
                 {% set target_a = min(target_a, solar_cap, solar_a) %}
                 {% set battery = states('sensor.system_house_pv_battery_soc') | int(0) %}
-                {% set remaining_energy = states('sensor.energy_production_today_remaining') | float(0) %}
+                {% set remaining_energy = states('sensor.solar_forecast_today_remaining') | float(states('sensor.energy_production_today_remaining') | float(0)) %}
                 {% if not battery_mode and battery > 50 and battery <= 80 and remaining_energy > 5 %}
                   {% set target_a = 13 %}
                 {% endif %}
@@ -932,9 +932,8 @@
               }
             ];
             actions = [
-              # Hourly resolution: `watts` is the mean power forecast per hour, which is what
-              # the baseload has to be compared against. config_entry_id() avoids pinning the
-              # integration's opaque entry id into the config.
+              # Fallback hourly forecast if sensor.solar_forecast_today hasn't populated
+              # hourly_watts yet (e.g. right after an HA restart).
               {
                 service = "forecast_solar.get_forecast";
                 data = {
@@ -942,17 +941,23 @@
                   resolution = "hourly";
                 };
                 response_variable = "solar_fc";
+                continue_on_error = true;
               }
               (ha.action.set_value "input_number.car_charge_boost_floor" ''
                 {# Walk today's remaining hours until forecast power covers the house, summing
-                   the shortfall the pack has to cover in the meantime. #}
+                   the shortfall the pack has to cover in the meantime. Prefer the calibrated
+                   ensemble hourly curve (sensor.solar_forecast_today.hourly_watts), falling
+                   back to raw forecast_solar.get_forecast. #}
                 {% set baseload = states('sensor.electricity_house_baseload_power_mean_60m') | float(300) %}
                 {# The 60-min mean is sampled pre-dawn on a sleeping house, so it understates the
                    07:00-09:00 wake-up ramp; uplift rather than trust it flat. 300W is a floor
                    for a cold-start mean that has not filled yet. #}
                 {% set need = [baseload, 300] | max * 1.3 %}
+                {% set cal_watts = state_attr('sensor.solar_forecast_today', 'hourly_watts') %}
+                {% set raw_watts = solar_fc['watts'] if (solar_fc is defined and solar_fc is mapping and 'watts' in solar_fc) else {} %}
+                {% set watts_map = cal_watts if (cal_watts is mapping and (cal_watts | length) > 0) else (raw_watts | default({}, true)) %}
                 {% set ns = namespace(deficit = 0.0, covered = false) %}
-                {% for slot, watts in (solar_fc['watts'] | default({}, true)) | dictsort %}
+                {% for slot, watts in watts_map | dictsort %}
                   {% set t = as_datetime(slot) | as_local %}
                   {% if not ns.covered and t.date() == now().date()
                         and t >= now().replace(minute=0, second=0, microsecond=0) %}
@@ -997,7 +1002,7 @@
                   {
                     condition = "template";
                     value_template = ''
-                      {{ states('sensor.energy_production_today_remaining') | float(0) >= 9 }}
+                      {{ states('sensor.solar_forecast_today_remaining') | float(states('sensor.energy_production_today_remaining') | float(0)) >= 9 }}
                     '';
                   }
                   # Enough above the floor to be worth starting: 8 points is ~0.66 kWh, roughly
@@ -1104,7 +1109,7 @@
               # Reset to the default before (re)asking, so an unanswered night lands on it
               # and yesterday's choice never lingers. 75% on a dull day (< 12 kWh forecast).
               (ha.action.set_value "input_number.car_charge_grid_target"
-                "{{ 75 if states('sensor.energy_production_tomorrow') | float(0) < 12 else 70 }}")
+                "{{ 75 if (states('sensor.solar_forecast_tomorrow') | float(states('sensor.energy_production_tomorrow') | float(0))) < 12 else 70 }}")
               # Clear morning boost so it re-evaluates fresh at 05:00 tomorrow.
               (ha.action.off "input_boolean.car_charge_morning_boost")
               # Pull tomorrow's forecast (weather.sxw supports daily forecasts).
@@ -1113,6 +1118,7 @@
                 target.entity_id = "weather.sxw";
                 data.type = "daily";
                 response_variable = "fc";
+                continue_on_error = true;
               }
               # Store the sunny assessment for the notification message.
               (ha.action.conditional
@@ -1120,15 +1126,17 @@
                   (ha.condition.template ''
                     {% set t = (now() + timedelta(days=1)).date() %}
                     {% set ns = namespace(cond='unknown') %}
-                    {% for f in fc['weather.sxw'].forecast %}
-                      {% if as_datetime(f.datetime).date() == t %}{% set ns.cond = f.condition %}{% endif %}
-                    {% endfor %}
-                    {# energy_production_tomorrow always underestimates, so a moderate figure
-                       already means a good day; treat as sunny when the sky is clear-ish OR the
-                       conservative forecast is high on its own. #}
-                    {% set prod = states('sensor.energy_production_tomorrow') | float(0) %}
+                    {% if fc is defined and fc is mapping and 'weather.sxw' in fc %}
+                      {% for f in fc['weather.sxw'].forecast %}
+                        {% if as_datetime(f.datetime).date() == t %}{% set ns.cond = f.condition %}{% endif %}
+                      {% endfor %}
+                    {% endif %}
+                    {# sensor.solar_forecast_tomorrow is already seasonally & weather calibrated
+                       (unbiased expected kWh; see docs/solar-forecast.md), so compare directly
+                       against real kWh thresholds. #}
+                    {% set prod = states('sensor.solar_forecast_tomorrow') | float(states('sensor.energy_production_tomorrow') | float(0)) %}
                     {% set clear = ns.cond in ['sunny', 'partlycloudy', 'clear-night', 'windy-variant'] %}
-                    {{ (clear and prod >= 6) or prod >= 10 }}
+                    {{ (clear and prod >= 9) or prod >= 12 }}
                   '')
                 ]
                 [ (ha.action.on "input_boolean.car_charge_sunny_tomorrow") ]
@@ -1136,7 +1144,10 @@
               (ha.action.notify_targets ha.notify_nathan {
                 title = "Car charge plan for tomorrow";
                 message = ''
-                  Solar forecast ~{{ states('sensor.energy_production_tomorrow') | float(0) | round(0) }} kWh (min). {% if is_state('input_boolean.car_charge_sunny_tomorrow', 'on') %}☀️ Sunny.{% else %}☁️ Dull.{% endif %}
+                  {% set fc_tom = states('sensor.solar_forecast_tomorrow') | float(none) %}
+                  {% set lo = state_attr('sensor.solar_forecast_tomorrow', 'conservative_kwh') | float(none) %}
+                  {% set hi = state_attr('sensor.solar_forecast_tomorrow', 'optimistic_kwh') | float(none) %}
+                  Solar forecast ~{{ (fc_tom if fc_tom is not none else states('sensor.energy_production_tomorrow') | float(0)) | round(1) }} kWh{% if lo is not none and hi is not none %} ({{ lo | round(0) }}–{{ hi | round(0) }}){% endif %}. {% if is_state('input_boolean.car_charge_sunny_tomorrow', 'on') %}☀️ Sunny.{% else %}☁️ Dull.{% endif %}
                   No reply: {{ states('input_number.car_charge_grid_target') | float(70) | round(0) }}%. "Stay home" 50% (solar tops up) · "2 days driving" 70% · "Long drive" 100%.
                 '';
                 data = {

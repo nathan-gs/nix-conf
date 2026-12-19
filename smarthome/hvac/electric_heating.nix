@@ -181,7 +181,7 @@ in
               {% set house_return = states('sensor.electricity_grid_returned_power_min_1m') | float(0) %}
               {% set indoor_temp = states('sensor.floor0_living_temperature') | float(21) %}
               {% set power_available = (house_return + sensor) %}
-              {% set solar_remaining = states('sensor.energy_production_today_remaining') | float(0) %}
+              {% set solar_remaining = states('sensor.solar_forecast_today_remaining') | float(states('sensor.energy_production_today_remaining') | float(0)) %}
               {% set solar_power = states('sensor.electricity_solar_power') | int(0) %}
               {% set battery = states('sensor.system_house_pv_battery_soc') | int(0) %}
               {% set battery_charged = battery > 85 %}

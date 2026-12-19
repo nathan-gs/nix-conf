@@ -60,7 +60,7 @@ let
     {% set bureau_short = states('sensor.floor0_bureau_temperature_diff_wanted') | float(0) > temperature_heating_threshold %}
     {% set nikolai_short = states('sensor.floor1_nikolai_temperature_diff_wanted') | float(0) > temperature_heating_threshold %}
     {% set solar_electric = states('sensor.system_house_pv_battery_soc') | float(10) > 32
-      and states('sensor.energy_production_today_remaining') | float(0) > 6
+      and states('sensor.solar_forecast_today_remaining') | float(states('sensor.energy_production_today_remaining') | float(0)) > 6
       and states('sensor.electricity_grid_consumed_power_mean_1m') | float(1000) < 100 %}
     {% set electric_line = 'electric: solar' if electric_on and solar_electric else (
       'electric: bureau' if electric_on and bureau_short and not nikolai_short else (
@@ -245,7 +245,7 @@ in
               {% set is_battery_charged = states('sensor.system_house_pv_battery_soc') | float(10) > 32 %}
               {% set is_not_using_grid = states('sensor.electricity_grid_consumed_power_mean_1m') | float(1000) < 100 %}
               {% set is_solar = states('sensor.electricity_solar_power') | float(0) > 300 %}
-              {% set is_solar_remaining = states('sensor.energy_production_today_remaining') | float(0) > 6 %}
+              {% set is_solar_remaining = states('sensor.solar_forecast_today_remaining') | float(states('sensor.energy_production_today_remaining') | float(0)) > 6 %}
               {% set use_solar_and_battery = is_battery_charged and is_solar_remaining and is_not_using_grid %}
               {% if enough_power and is_anyone_home_or_coming %}
                 {% if use_solar_and_battery %}

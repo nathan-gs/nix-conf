@@ -4,6 +4,7 @@
 
   imports = [
     ./battery.nix
+    ./forecast.nix
     ./inverter.nix
     ./pylontech.nix
   ];

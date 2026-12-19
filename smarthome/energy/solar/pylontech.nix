@@ -466,7 +466,7 @@ in
             state = ''
               {% set soc = states('${solisSocEntity}') | float(0) %}
               {% set to_full = (100 - soc) / 100 * ${toString rebalancePackKwh} %}
-              {% set remaining = states('sensor.energy_production_today_remaining') | float(0) %}
+              {% set remaining = states('sensor.solar_forecast_today_remaining') | float(states('sensor.energy_production_today_remaining') | float(0)) %}
               {{ soc >= 98 or remaining > (to_full + ${toString rebalanceSolarMarginKwh}) }}
             '';
           }
@@ -621,7 +621,7 @@ in
                     [
                       (ha.action.notify
                         "Battery rebalance started (solar)"
-                        ''Enough PV left to finish the pack ({{ states('sensor.energy_production_today_remaining') | float(0) | round(1) }} kWh remaining). Car blocked while at/near the top; no grid charge yet. Can span several days on patchy sun — grid only kicks in ${toString rebalanceGridFallbackHours} h before the ${toString rebalanceTimeoutHours} h timeout if solar still hasn't finished it. Cancel: automation.solar_battery_pylontech_rebalance_cancel.''
+                        ''Enough PV left to finish the pack ({{ states('sensor.solar_forecast_today_remaining') | float(states('sensor.energy_production_today_remaining') | float(0)) | round(1) }} kWh remaining). Car blocked while at/near the top; no grid charge yet. Can span several days on patchy sun — grid only kicks in ${toString rebalanceGridFallbackHours} h before the ${toString rebalanceTimeoutHours} h timeout if solar still hasn't finished it. Cancel: automation.solar_battery_pylontech_rebalance_cancel.''
                       )
                     ]
                     (

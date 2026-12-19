@@ -38,6 +38,24 @@
           echo ${pkgs.lib.escapeShellArg (import ./tests/test-ha-lib.nix { lib = nixpkgs.lib; })}
           touch $out
         '';
+        solar-forecast =
+          let
+            ha = import ./lib/ha.nix { lib = nixpkgs.lib; };
+            mod = import ./smarthome/energy/solar/forecast.nix {
+              config = { };
+              lib = nixpkgs.lib;
+              inherit pkgs ha;
+            };
+            tpl = builtins.head mod.services.home-assistant.config.template;
+            varAct = builtins.elemAt tpl.actions 4;
+            tplFile = pkgs.writeText "solar-forecast.j2" varAct.variables.solar_model;
+          in
+          pkgs.runCommand "test-solar-forecast" {
+            nativeBuildInputs = [ (pkgs.python3.withPackages (ps: [ ps.jinja2 ])) ];
+          } ''
+            python3 ${./tests/test-solar-forecast.py} --template ${tplFile}
+            touch $out
+          '';
         network2mqtt = mkScriptTest "network2mqtt" "test-network2mqtt.sh";
         wireguard2mqtt = mkScriptTest "wireguard2mqtt" "test-wireguard2mqtt.sh";
         blocky-stats2mqtt = mkScriptTest "blocky-stats2mqtt" "test-blocky-stats2mqtt.sh";

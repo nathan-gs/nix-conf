@@ -234,7 +234,7 @@ in
               {% set overdischargesoc = states('number.system_house_pv_overdischarge_soc') | int(20) %}
               {% set battery = states('sensor.system_house_pv_battery_soc') | int(20) %}
               {% set is_car_charging = states('sensor.car_charger_power') | int(0) > 20 %}
-              {% set is_solar_left = ((states('sensor.energy_production_today_remaining') | float(0) > 4) and now().hour >= 5) %}
+              {% set is_solar_left = ((states('sensor.solar_forecast_today_remaining') | float(states('sensor.energy_production_today_remaining') | float(0)) > 4) and now().hour >= 5) %}
               {% set overdischargesoc_default = 20 %}
               {% set overdischargesoc_charge_to = 15 %}
               {% set overdischargesoc_solar_left = 15 %}
@@ -297,7 +297,7 @@ in
               {% set floor_kw = state_attr('sensor.electricity_capacity_cap', 'floor') | float(2.5) %}
               {% set capacity_threshold = [floor_kw, monthly_peak - 0.4] | max %}
               {% set capacity_safe = [2.0, monthly_peak - 1.0] | max %}
-              {% set is_solar_left = ((states('sensor.energy_production_today_remaining') | float(0) > 3) and now().hour >= 5) %}
+              {% set is_solar_left = ((states('sensor.solar_forecast_today_remaining') | float(states('sensor.energy_production_today_remaining') | float(0)) > 3) and now().hour >= 5) %}
               {% set forcechargesoc = states('number.system_house_pv_force_charge_soc') | int(10) %}
               {% set is_offpeak = states('binary_sensor.electricity_is_offpeak') | bool(false) %}
               {% set forcechargesoc_high = 19 %}

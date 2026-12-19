@@ -131,9 +131,28 @@ views:
         - type: energy-distribution
         - type: entities
           entities:
+          - entity: sensor.solar_forecast_today_remaining
+            name: Forecast today remaining
+          - entity: sensor.solar_forecast_today
+            name: Forecast today
+          - entity: sensor.solar_forecast_tomorrow
+            name: Forecast tomorrow
+          - type: attribute
+            entity: sensor.solar_forecast_tomorrow
+            attribute: conservative_kwh
+            name: Forecast tomorrow (P20)
+            suffix: " kWh"
+          - type: attribute
+            entity: sensor.solar_forecast_tomorrow
+            attribute: clear_sky_kwh
+            name: Clear sky tomorrow
+            suffix: " kWh"
           - entity: sensor.energy_production_today_remaining
+            name: Forecast.Solar remaining (raw)
           - entity: sensor.energy_production_today
+            name: Forecast.Solar today (raw)
           - entity: sensor.energy_production_tomorrow
+            name: Forecast.Solar tomorrow (raw)
         - type: horizontal-stack
           cards:
           - show_name: true
