@@ -311,10 +311,10 @@ in
       all = "error";
     };
     extraArguments = [
-      "--latency=100"
+      "--latency=200"
       "--acquiretimeout=100"
       "--acquireretries=3"
-      "--receivetimeout=200"
+      "--receivetimeout=100"
       "--sendretries=3"
       # Default mqtt-hassio auto-poll (filter-seen=5) used to queue dozens of
       # unmatched registers. With ~110 whitelisted registers now, 30s keeps
