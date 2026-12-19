@@ -6,13 +6,17 @@
     settings = {
       mysqld = {
         wsrep_on = "OFF";
-        innodb_buffer_pool_size = "16G";
-        innodb_log_file_size="2g";
-        performance_schema = "on";
-        tmp_table_size = "512m";
-        max_heap_table_size = "512m";
+        innodb_buffer_pool_size = "10G";
+        innodb_buffer_pool_size_auto_min = "4G";
+        innodb_log_file_size = "2G";
+        innodb_flush_log_at_trx_commit = "2";
+        innodb_io_capacity = "1000";
+        innodb_io_capacity_max = "4000";
+        performance_schema = "OFF";
+        tmp_table_size = "64M";
+        max_heap_table_size = "64M";
         slow_query_log = "1";
-        log_queries_not_using_indexes = "1";
+        long_query_time = "2";
         max_allowed_packet = "64M";
       };
     };

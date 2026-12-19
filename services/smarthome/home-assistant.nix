@@ -264,66 +264,127 @@
       DB_NAME="hass";
     };
     script = ''
-
-
-      # SQL queries to clean states and statistics_short_term, and optimize tables
+      # Batched SQL cleanup to avoid long table locks that stall HA state inserts
       SQL_QUERIES=$(cat << 'EOF'
+      DELIMITER //
 
-      -- Delete from states table (excluding latitude/longitude attributes and all binary entity types)
-      DELETE s
-      FROM states s
-      LEFT JOIN state_attributes ON s.attributes_id = state_attributes.attributes_id
-      LEFT JOIN states_meta sm ON s.metadata_id = sm.metadata_id
-      WHERE s.last_updated_ts < UNIX_TIMESTAMP(DATE_SUB(NOW(), INTERVAL 10 DAY))
-        AND (state_attributes.shared_attrs IS NULL
-            OR (state_attributes.shared_attrs NOT LIKE '%latitude%'
-                AND state_attributes.shared_attrs NOT LIKE '%longitude%'))
-        AND (sm.entity_id NOT LIKE 'binary_sensor.%'
-            AND sm.entity_id NOT LIKE 'switch.%'
-            AND sm.entity_id NOT LIKE 'input_boolean.%'
-            AND sm.entity_id NOT LIKE 'lock.%'
-            AND sm.entity_id NOT LIKE 'alarm_control_panel.%'
-            AND sm.entity_id NOT LIKE 'cover.%'
-            AND sm.entity_id NOT LIKE 'light.%'
-            AND sm.entity_id NOT LIKE 'fan.%'
-            AND sm.entity_id NOT LIKE 'climate.%'
-            AND sm.entity_id NOT LIKE 'vacuum.%'
-            AND sm.entity_id NOT LIKE 'media_player.%')
-        -- Keep 30d for the cold-band Itho offset input (statistics sensor uses max_age: 30d)
-        AND NOT (sm.entity_id = 'sensor.itho_wtw_inlet_temperature_correction_cold'
-            AND s.last_updated_ts >= UNIX_TIMESTAMP(DATE_SUB(NOW(), INTERVAL 30 DAY)));
-        
-      -- Delete from statistics_short_term table (older than 60 days)
-      DELETE FROM statistics_short_term
-      WHERE start_ts < UNIX_TIMESTAMP(DATE_SUB(NOW(), INTERVAL 60 DAY));    
+      BEGIN NOT ATOMIC
+        DECLARE v_pos BIGINT DEFAULT 1;
+        DECLARE v_max BIGINT DEFAULT 0;
+        DECLARE v_deleted BIGINT DEFAULT 0;
 
-      -- Delete orphaned rows from state_attributes table
-      DELETE sa
-      FROM state_attributes sa
-      LEFT JOIN states s ON s.attributes_id = sa.attributes_id
-      WHERE s.attributes_id IS NULL;
+        -- Collect candidate state_ids in a read-only pass (no write locks on states)
+        CREATE TEMPORARY TABLE tmp_del_states (
+          seq BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,
+          state_id BIGINT NOT NULL,
+          attributes_id BIGINT NULL,
+          KEY idx_attr (attributes_id)
+        ) ENGINE=InnoDB;
 
-      COMMIT;
+        INSERT INTO tmp_del_states (state_id, attributes_id)
+        SELECT s.state_id, s.attributes_id
+        FROM states_meta sm
+        INNER JOIN states s ON s.metadata_id = sm.metadata_id
+        LEFT JOIN state_attributes sa ON s.attributes_id = sa.attributes_id
+        WHERE s.last_updated_ts < UNIX_TIMESTAMP(DATE_SUB(NOW(), INTERVAL 10 DAY))
+          AND (sa.shared_attrs IS NULL
+              OR (sa.shared_attrs NOT LIKE '%latitude%'
+                  AND sa.shared_attrs NOT LIKE '%longitude%'))
+          AND sm.entity_id NOT LIKE 'input_boolean.%'
+          AND sm.entity_id NOT LIKE 'lock.%'
+          AND sm.entity_id NOT LIKE 'alarm_control_panel.%'
+          AND sm.entity_id NOT LIKE 'cover.%'
+          AND sm.entity_id NOT LIKE 'light.%'
+          AND sm.entity_id NOT LIKE 'fan.%'
+          AND sm.entity_id NOT LIKE 'climate.%'
+          AND sm.entity_id NOT LIKE 'vacuum.%'
+          AND sm.entity_id NOT LIKE 'media_player.%'
+          -- Keep real state changes for switch/binary_sensor, but prune attribute-only updates
+          AND ((sm.entity_id NOT LIKE 'binary_sensor.%'
+                AND sm.entity_id NOT LIKE 'switch.%')
+              OR (s.last_changed_ts IS NOT NULL
+                  AND s.last_changed_ts != s.last_updated_ts))
+          -- Keep 30d for the cold-band Itho offset input (statistics sensor uses max_age: 30d)
+          AND NOT (sm.entity_id = 'sensor.itho_wtw_inlet_temperature_correction_cold'
+              AND s.last_updated_ts >= UNIX_TIMESTAMP(DATE_SUB(NOW(), INTERVAL 30 DAY)));
+
+        -- Delete from states in 10k-row batches
+        SELECT IFNULL(MAX(seq), 0) INTO v_max FROM tmp_del_states;
+        SET v_pos = 1;
+        WHILE v_pos <= v_max DO
+          START TRANSACTION;
+          DELETE s
+          FROM states s
+          INNER JOIN tmp_del_states t ON t.state_id = s.state_id
+          WHERE t.seq >= v_pos AND t.seq < v_pos + 10000;
+          COMMIT;
+          SET v_pos = v_pos + 10000;
+        END WHILE;
+
+        -- Delete from statistics_short_term (older than 60 days) in 10k-row batches
+        REPEAT
+          START TRANSACTION;
+          DELETE FROM statistics_short_term
+          WHERE start_ts < UNIX_TIMESTAMP(DATE_SUB(NOW(), INTERVAL 60 DAY))
+          LIMIT 10000;
+          SET v_deleted = ROW_COUNT();
+          COMMIT;
+        UNTIL v_deleted = 0 END REPEAT;
+
+        -- Delete newly orphaned rows from state_attributes (indexed lookup instead of full scan)
+        CREATE TEMPORARY TABLE tmp_del_attrs (
+          seq BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,
+          attributes_id BIGINT NOT NULL
+        ) ENGINE=InnoDB;
+
+        INSERT INTO tmp_del_attrs (attributes_id)
+        SELECT DISTINCT t.attributes_id
+        FROM tmp_del_states t
+        WHERE t.attributes_id IS NOT NULL
+          AND NOT EXISTS (
+            SELECT 1 FROM states s WHERE s.attributes_id = t.attributes_id
+          );
+
+        SELECT IFNULL(MAX(seq), 0) INTO v_max FROM tmp_del_attrs;
+        SET v_pos = 1;
+        WHILE v_pos <= v_max DO
+          START TRANSACTION;
+          DELETE sa
+          FROM state_attributes sa
+          INNER JOIN tmp_del_attrs t ON t.attributes_id = sa.attributes_id
+          WHERE t.seq >= v_pos AND t.seq < v_pos + 10000;
+          COMMIT;
+          SET v_pos = v_pos + 10000;
+        END WHILE;
+
+        DROP TEMPORARY TABLE tmp_del_attrs;
+        DROP TEMPORARY TABLE tmp_del_states;
+      END //
+
+      DELIMITER ;
       EOF
       )
 
       # Execute SQL queries
       echo "Starting database cleanup for $DB_NAME"
-      echo "$SQL_QUERIES" | mariadb -u "$DB_USER" -p"$DB_PASS" "$DB_NAME"      
+      echo "$SQL_QUERIES" | mariadb -u "$DB_USER" -p"$DB_PASS" "$DB_NAME"
       if [ $? -eq 0 ]; then
           echo "Database cleanup completed successfully"
       else
           echo "ERROR: Database cleanup failed"
           exit 1
       fi
-      
-      echo "Starting database optimize for $DB_NAME"
-      echo "OPTIMIZE TABLE states, state_attributes, statistics_short_term;" | mariadb -u "$DB_USER" -p"$DB_PASS" "$DB_NAME"
-      if [ $? -eq 0 ]; then
-          echo "Database cleanup optimize successfully"
-      else
-          echo "ERROR: Database optimize failed"
-          exit 1
+
+      # Run OPTIMIZE TABLE weekly (Sundays) instead of nightly to avoid rewriting ~9 GB daily
+      if [ "$(date +%u)" -eq 7 ]; then
+          echo "Starting weekly database optimize for $DB_NAME"
+          echo "OPTIMIZE TABLE states, state_attributes, statistics_short_term;" | mariadb -u "$DB_USER" -p"$DB_PASS" "$DB_NAME"
+          if [ $? -eq 0 ]; then
+              echo "Database cleanup optimize successfully"
+          else
+              echo "ERROR: Database optimize failed"
+              exit 1
+          fi
       fi
     '';
 
