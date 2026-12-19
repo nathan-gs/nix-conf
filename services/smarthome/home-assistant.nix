@@ -266,6 +266,7 @@
     script = ''
       # Batched SQL cleanup to avoid long table locks that stall HA state inserts
       SQL_QUERIES=$(cat << 'EOF'
+      SET SESSION TRANSACTION ISOLATION LEVEL READ COMMITTED;
       DELIMITER //
 
       BEGIN NOT ATOMIC
