@@ -8,6 +8,7 @@
   "switch_binary_one"
   "switch_binary_two"
   "away_mode"
+  "away_setting"
   "away_preset_days"
   "away_preset_temperature"
   "away_preset_year"

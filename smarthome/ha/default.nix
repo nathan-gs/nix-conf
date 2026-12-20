@@ -90,7 +90,6 @@ let
     "sensor.backup_"
     "sensor.floor1_roaming_metering_plug_airco"
     "select.botje_lamp"
-    "_rtv_na_away_setting"
     "sensor.x1_xdrive30e_charging_end_time"
     "sensor.ebusd_bai_modulationtempdesired"
     "_led_sync_mode_"
