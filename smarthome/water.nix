@@ -155,6 +155,17 @@
         triggers = [(ha.trigger.above "sensor.water_delivery_daily" 500)];
         actions = [(ha.action.notify "Abnormaal Waterverbruik" "Abnormaal dagelijks waterverbruik, reeds {{ states('sensor.water_delivery_daily') | float(0) | round(0) }}l verbruikt.")];
       })
+      (ha.automation "system/water.night_continuous_flow" {
+        triggers = [(ha.trigger.above_for "sensor.watermeter_usage_last_minute" 0 "00:10:00")];
+        conditions = [
+          {
+            condition = "time";
+            after = "01:00:00";
+            before = "05:00:00";
+          }
+        ];
+        actions = [(ha.action.notify "Waterlek 's nachts" "Doorlopend waterverbruik 's nachts gedetecteerd ({{ states('sensor.watermeter_usage_last_minute') | float(0) | round(1) }} l/min gedurende 10 min).")];
+      })
     ];
 
 
