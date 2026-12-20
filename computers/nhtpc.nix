@@ -158,8 +158,10 @@
   fileSystems."/" = {
     device = "/dev/disk/by-label/nixos";
     fsType = "ext4";
-    options = [ "noatime" "discard" ];
+    options = [ "noatime" ];
   };
+
+  services.fstrim.enable = true;
 
   fileSystems."/boot" = {
     device = "/dev/disk/by-label/boot";
