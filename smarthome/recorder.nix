@@ -16,6 +16,10 @@
         "sensor.*_mean_1m"
         "sensor.*_min_1m"
         "sensor.*_max_1m"
+        "sensor.system_house_pv_meter_*"
+        "sensor.system_house_pv_grid_time_of_use_*"
+        "sensor.system_house_pv_*_bus_voltage"
+        "sensor.system_house_pv_clock_*"
       ];
       event_types = [
         "call_service"
