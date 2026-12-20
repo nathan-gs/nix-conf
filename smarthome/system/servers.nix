@@ -76,6 +76,15 @@ in
   services.home-assistant.config = {
     template = [
       {
+        # Time-triggered instead of state-triggered: referencing `states.sensor`
+        # and `states.binary_sensor` otherwise re-runs these regex scans every
+        # second (DOMAIN_STATES_RATE_LIMIT = 1s) across ~2,000 sensors. Alerts
+        # already require 10m/30m sustained state, so polling once a minute is
+        # plenty while keeping dynamic host/disk discovery.
+        trigger = [
+          { platform = "time_pattern"; minutes = "/1"; }
+          { platform = "homeassistant"; event = "start"; }
+        ];
         binary_sensor = [
           {
             name = "system/network/servers.problem";

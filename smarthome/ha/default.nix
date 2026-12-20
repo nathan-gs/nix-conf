@@ -130,7 +130,28 @@ let
   ];
 
   rejectIgnoredSubstrings =
-    lib.concatMapStrings (s: "\n                  |rejectattr('entity_id', 'contains', '${s}')") ignoredSubstrings;
+    let
+      pattern = lib.concatMapStringsSep "|"
+        (s: builtins.replaceStrings [ "\\" ] [ "\\\\" ] (lib.escapeRegex s))
+        ignoredSubstrings;
+    in
+    lib.optionalString (ignoredSubstrings != [ ])
+      "|rejectattr('entity_id', 'search', '${pattern}')";
+
+  # sensor.park_time: Audi Connect 2.5's "Park Time" (registered without the car prefix).
+  # No Jinja {# #} comments inside the set block below: it is one statement.
+  unavailableEntitiesExpr = ''
+    {% set ignore_seconds = 300 %}
+    {% set ignore_ts = (now().timestamp() - ignore_seconds)|as_datetime %}
+    {% set entities = states
+        |rejectattr('domain','in',['button','event','group','input_button','input_text','scene', 'media_player', 'update'])
+        |rejectattr('last_changed','ge',ignore_ts)
+        ${rejectIgnoredSubstrings}
+        |rejectattr('entity_id', 'eq', 'sensor.park_time')
+        ${rejectDisabledZigbee}
+        |map(attribute='entity_id')|reject('has_value')|list|sort
+    %}
+  '';
 
   # Feeds that publish regularly even when the measured value is flat.
   # SOC / total_increasing meters that only tick on change will false-positive.
@@ -159,6 +180,13 @@ in
   services.home-assistant.config = {
     template = [
       {
+        # Time-triggered every 30m instead of scanning all states every 60s
+        # (ALL_STATES_RATE_LIMIT = 60). State and entity_id share the same
+        # expression so count never lags a cycle behind the attribute list.
+        trigger = [
+          { platform = "time_pattern"; minutes = "/30"; }
+          { platform = "homeassistant"; event = "start"; }
+        ];
         sensor = [
           # Inspired by
           # https://github.com/jazzyisj/unavailable-entities-sensor/
@@ -166,21 +194,12 @@ in
             name = "system/ha/unavailable_entities";
             unique_id = "system_ha_unavailable_entities";
             state = ''
-              {% set entities = state_attr(this.entity_id,'entity_id') %}
-              {{ entities|count if entities != none else none }}
+              ${unavailableEntitiesExpr}
+              {{ entities|count }}
             '';
-            # sensor.park_time: Audi Connect 2.5's "Park Time" (registered without the car prefix).
-            # No Jinja {# #} comments inside the set block below: it is one statement.
             attributes.entity_id = ''
-              {% set ignore_seconds = 300 %}
-              {% set ignore_ts = (now().timestamp() - ignore_seconds)|as_datetime %}
-              {% set entities = states
-                  |rejectattr('domain','in',['button','event','group','input_button','input_text','scene', 'media_player', 'update'])
-                  |rejectattr('last_changed','ge',ignore_ts)${rejectIgnoredSubstrings}
-                  |rejectattr('entity_id', 'eq', 'sensor.park_time')
-                  ${rejectDisabledZigbee}
-              %}
-              {{ entities|map(attribute='entity_id')|reject('has_value')|list|sort }}
+              ${unavailableEntitiesExpr}
+              {{ entities }}
             '';
             icon = "{{ iif(states(this.entity_id)|int(-1) > 0,'mdi:alert-circle','mdi:check-circle') }}";
             state_class = "measurement";
