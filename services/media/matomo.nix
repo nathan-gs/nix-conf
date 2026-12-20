@@ -115,6 +115,21 @@ in
       # Keep in step with the archive timer above.
       matomo-console config:set --section=General \
         --key=time_before_today_archive_considered_outdated --value=300
+      # Use SMTP directly: /etc/msmtprc is root-only (0600), so the matomo user
+      # cannot use sendmail/msmtp for scheduled update notifications.
+      matomo-console config:set --section=mail \
+        --key=defaultHostnameIfEmpty --value="nathan.gs"
+      matomo-console config:set --section=mail --key=transport --value="smtp"
+      matomo-console config:set --section=mail \
+        --key=host --value=${lib.escapeShellArg config.secrets.smtp.host}
+      matomo-console config:set --section=mail \
+        --key=port --value=${toString config.secrets.smtp.port}
+      matomo-console config:set --section=mail --key=type --value="LOGIN"
+      matomo-console config:set --section=mail \
+        --key=username --value=${lib.escapeShellArg config.secrets.smtp.user}
+      matomo-console config:set --section=mail \
+        --key=password --value=${lib.escapeShellArg config.secrets.smtp.password} >/dev/null
+      matomo-console config:set --section=mail --key=encryption --value="tls"
     fi
   '';
 }
