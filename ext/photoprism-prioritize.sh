@@ -45,13 +45,14 @@ function ts_journal() {
 }
 
 function get_last_log() {
-  grep 'photoprism' /var/log/nginx/access.log |
+  tail -n 1000 /var/log/nginx/access.log |
+    grep 'photoprism' |
     grep -v '/slideshow' |
     tail -n 1
 }
 
 function get_last_journal() {
-  journalctl -u photoprism --grep="index: (updated|added) main" --no-pager | tail -n 1
+  journalctl -u photoprism --since "10 minutes ago" --grep="(index|import): (updated|added) main" -n 1 -q --no-pager
 }
 
 current_prio=0
