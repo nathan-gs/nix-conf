@@ -10,6 +10,8 @@
         innodb_buffer_pool_size_auto_min = "4G";
         innodb_log_file_size = "2G";
         innodb_flush_log_at_trx_commit = "2";
+        innodb_flush_log_at_timeout = "5";
+        innodb_flush_neighbors = "0";
         innodb_io_capacity = "1000";
         innodb_io_capacity_max = "4000";
         performance_schema = "OFF";
