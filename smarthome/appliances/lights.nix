@@ -94,13 +94,94 @@ in
               event = "sunset";
               offset = "-00:30:00";
             }
+            (ha.trigger.on "input_boolean.floor0_living_in_use")
+            (ha.trigger.on "binary_sensor.weather_low_light")
+          ];
+          conditionsOn = [
+            {
+              condition = "or";
+              conditions = [
+                # Existing evening rule: always turn on at sunset-30m (even when
+                # living_in_use is off between 18:00 and 22:00 with the TV off).
+                {
+                  condition = "and";
+                  conditions = [
+                    {
+                      condition = "sun";
+                      after = "sunset";
+                      after_offset = "-00:30:00";
+                    }
+                    {
+                      condition = "time";
+                      before = "22:00:00";
+                    }
+                  ];
+                }
+                # Low-light rule: turn on whenever the living room is in use and
+                # it is dark outside (rooftop PV low-light or sun dark window).
+                {
+                  condition = "and";
+                  conditions = [
+                    (ha.condition.on "input_boolean.floor0_living_in_use")
+                    {
+                      condition = "or";
+                      conditions = [
+                        (ha.condition.on "binary_sensor.weather_low_light")
+                        {
+                          condition = "sun";
+                          after = "sunset";
+                          after_offset = "-00:30:00";
+                          before = "sunrise";
+                          before_offset = "00:30:00";
+                        }
+                      ];
+                    }
+                  ];
+                }
+              ];
+            }
           ];
           triggersOff = [
             (ha.trigger.at "23:59:00")
             (ha.trigger.off_for "input_boolean.floor0_living_in_use" "00:04:00")
+            (ha.trigger.off "binary_sensor.weather_low_light")
+            {
+              platform = "sun";
+              event = "sunrise";
+              offset = "00:30:00";
+            }
           ];
           conditionsOff = [
-            (ha.condition.time_after "22:00:00")
+            {
+              condition = "or";
+              conditions = [
+                (ha.condition.time_after "22:00:00")
+                {
+                  condition = "and";
+                  conditions = [
+                    (ha.condition.off "input_boolean.floor0_living_in_use")
+                    {
+                      condition = "sun";
+                      before = "sunset";
+                      before_offset = "-00:30:00";
+                    }
+                  ];
+                }
+                {
+                  condition = "and";
+                  conditions = [
+                    (ha.condition.off "binary_sensor.weather_low_light")
+                    {
+                      condition = "sun";
+                      after = "sunrise";
+                      after_offset = "00:30:00";
+                      before = "sunset";
+                      before_offset = "-00:30:00";
+                    }
+                  ];
+                }
+              ];
+            }
           ];
           entities = [ "light.floor0_living_light_kattenlamp" "light.floor0_living_light_bollamp" "light.floor0_living_light_booglamp" ];
         })
