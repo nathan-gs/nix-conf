@@ -28,7 +28,7 @@ function ts() {
 
   # Create a timestamp for the given date
   [ -z "$year" ] && echo 0 && return
-  timestamp=$(date -d "$year-$month-$day $hour:$minute:$second" '+%s' 2>/dev/null)
+  timestamp=$(date -d "$year-$month-$day $hour:$minute:$second" '+%s' 2>/dev/null || true)
   echo "${timestamp:-0}"
 }
 
@@ -40,19 +40,19 @@ function ts_journal() {
   clean_time=${clean_time%\"}
   # Convert ISO-8601 timestamp (including timezone offset / Z) directly
   [ -z "$clean_time" ] && echo 0 && return
-  timestamp=$(date -d "$clean_time" '+%s' 2>/dev/null)
+  timestamp=$(date -d "$clean_time" '+%s' 2>/dev/null || true)
   echo "${timestamp:-0}"
 }
 
 function get_last_log() {
-  tail -n 1000 /var/log/nginx/access.log |
+  { tail -n 1000 /var/log/nginx/access.log 2>/dev/null |
     grep 'photoprism' |
     grep -v '/slideshow' |
-    tail -n 1
+    tail -n 1; } || true
 }
 
 function get_last_journal() {
-  journalctl -u photoprism --since "10 minutes ago" --grep="(index|import): (updated|added) main" -n 1 -q --no-pager
+  journalctl -u photoprism --since "10 minutes ago" --grep="(index|import): (updated|added) main" -n 1 -q --no-pager || true
 }
 
 current_prio=0

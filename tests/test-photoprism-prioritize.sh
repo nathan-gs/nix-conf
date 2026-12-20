@@ -48,5 +48,11 @@ j_neg='Dec 12 10:30:45 nhtpc photoprism[123]: time="2026-12-12T04:30:45-05:00" l
 expected_neg="$(date -d "2026-12-12T04:30:45-05:00" '+%s')"
 assert_eq "ts_journal parses -05:00 ISO timestamp" "$expected_neg" "$(ts_journal "$j_neg")"
 
+# 6. get_last_journal succeeds under set -e when journalctl exits 1 (no matches)
+journalctl() { return 1; }
+actual_empty="$(get_last_journal)"
+unset -f journalctl
+assert_eq "get_last_journal handles empty journalctl (exit 1) under set -e" "" "$actual_empty"
+
 echo "photoprism-prioritize: $(( TESTS - FAILURES ))/${TESTS} passed"
 (( FAILURES == 0 ))
