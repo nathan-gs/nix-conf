@@ -30,6 +30,7 @@
       PHOTOPRISM_DEBUG = "false";
       PHOTOPRISM_DISABLE_TLS = "true";
       PHOTOPRISM_DISABLE_VIPS = "true";
+      PHOTOPRISM_DISABLE_FACES = "true";
       PHOTOPRISM_THUMB_SIZE = "1280";
     };
     package = pkgs.photoprism;
