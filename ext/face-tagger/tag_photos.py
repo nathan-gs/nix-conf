@@ -107,7 +107,7 @@ def init_db():
     return conn
 
 
-def match_embedding(emb: np.ndarray, ref_embs: np.ndarray, ref_names: np.ndarray):
+def match_embedding(emb: np.ndarray, ref_embs: np.ndarray, ref_names: np.ndarray, face_px: int = 100):
     sims = ref_embs @ emb
     order = np.argsort(sims)[::-1]
     best_person = None
@@ -128,7 +128,8 @@ def match_embedding(emb: np.ndarray, ref_embs: np.ndarray, ref_names: np.ndarray
         return best_person, best_sim
     if best_sim >= MATCH_THR and (best_sim - second_sim) >= MARGIN_THR:
         return best_person, best_sim
-    if best_sim >= 0.40 and (best_sim - second_sim) >= 0.07:
+    # Only allow the lower 0.40 threshold for small/distant faces (< 60px).
+    if face_px < 60 and best_sim >= 0.40 and (best_sim - second_sim) >= 0.07:
         return best_person, best_sim
     return None, best_sim
 
@@ -203,12 +204,12 @@ def main():
             n_with_face += 1
             labels.add("has-face")
             for box, sc, emb in results:
-                person, _ = match_embedding(emb, ref_embs, ref_names)
+                bw = int(min(box[2] - box[0], box[3] - box[1]))
+                person, _ = match_embedding(emb, ref_embs, ref_names, face_px=bw)
                 if person:
                     labels.add(slug_map[person])
                     person_hits[person] = person_hits.get(person, 0) + 1
                 else:
-                    bw = int(min(box[2] - box[0], box[3] - box[1]))
                     if sc >= UNKNOWN_MIN_DET and bw >= UNKNOWN_MIN_PX:
                         n_unknown += 1
                         if not dry_run:
