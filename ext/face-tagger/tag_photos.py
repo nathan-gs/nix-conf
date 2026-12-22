@@ -31,7 +31,7 @@ MATCH_THR = 0.45
 MARGIN_THR = 0.05
 STRONG_THR = 0.55
 UNKNOWN_MIN_DET = 0.70
-UNKNOWN_MIN_PX = 28
+UNKNOWN_MIN_PX = 24
 THREADS = int(os.environ.get("FT_THREADS", "2"))
 def load_people_config(work_dir: str) -> dict:
     path = f"{work_dir}/people.json"
