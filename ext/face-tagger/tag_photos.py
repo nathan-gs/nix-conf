@@ -54,6 +54,7 @@ def api_get_json(path: str):
 def fetch_all_photos_api():
     """Fetch (photo_uid, file_hash, year) for all active images via PhotoPrism API."""
     rows = []
+    seen = set()
     offset = 0
     page_size = 1000
     while True:
@@ -66,10 +67,9 @@ def fetch_all_photos_api():
             uid = p.get("UID")
             fhash = p.get("Hash")
             yr = str(p.get("Year", ""))
-            if uid and fhash:
+            if uid and fhash and uid not in seen:
+                seen.add(uid)
                 rows.append((uid, fhash, yr))
-        if len(batch) < page_size:
-            break
         offset += page_size
     return rows
 
