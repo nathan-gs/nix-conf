@@ -1,0 +1,216 @@
+#!/usr/bin/env python3
+"""Cluster unmatched face embeddings and rename clusters into known people."""
+import json
+import os
+import re
+import sqlite3
+import sys
+import unicodedata
+import urllib.request
+
+import numpy as np
+
+WORK_DIR = os.environ.get("FT_WORK_DIR", "/var/lib/face-tagger")
+REFS_NPZ = f"{WORK_DIR}/refs.npz"
+STATE_DB = f"{WORK_DIR}/state.db"
+API = os.environ.get("FT_API", "http://127.0.0.1:2342/api/v1")
+
+CLUSTER_THR = float(os.environ.get("FT_CLUSTER_THR", "0.50"))
+MIN_PHOTOS = int(os.environ.get("FT_MIN_PHOTOS", "5"))
+
+
+def slugify(name: str) -> str:
+    s = unicodedata.normalize("NFKD", name).encode("ascii", "ignore").decode("ascii")
+    return re.sub(r"[^a-z0-9]+", "-", s.lower()).strip("-")
+
+
+def api_json(method: str, path: str, body=None):
+    data = json.dumps(body).encode("utf-8") if body is not None else None
+    req = urllib.request.Request(f"{API}{path}", data=data, method=method)
+    if data is not None:
+        req.add_header("Content-Type", "application/json")
+    with urllib.request.urlopen(req, timeout=30) as resp:
+        return json.loads(resp.read().decode("utf-8"))
+
+
+def init_cluster_tables(conn):
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS unknown_clusters (
+            cluster_slug TEXT PRIMARY KEY,
+            centroid BLOB,
+            photo_count INTEGER
+        )
+    """)
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS unknown_cluster_members (
+            cluster_slug TEXT,
+            face_id INTEGER,
+            photo_uid TEXT,
+            PRIMARY KEY (cluster_slug, face_id)
+        )
+    """)
+    conn.commit()
+
+
+def cmd_cluster():
+    if not os.path.isfile(STATE_DB):
+        print(f"No state.db found at {STATE_DB}")
+        sys.exit(1)
+
+    conn = sqlite3.connect(STATE_DB)
+    init_cluster_tables(conn)
+
+    rows = conn.execute("SELECT id, photo_uid, embedding FROM unknown_faces").fetchall()
+    if not rows:
+        print("No unknown faces stored yet.")
+        return
+
+    ids = np.array([r[0] for r in rows], dtype=np.int64)
+    uids = [r[1] for r in rows]
+    embs = np.stack([np.frombuffer(r[2], dtype=np.float16).astype(np.float32) for r in rows], axis=0)
+    embs /= (np.linalg.norm(embs, axis=1, keepdims=True) + 1e-12)
+
+    print(f"Clustering {len(rows)} unknown face embeddings (thr={CLUSTER_THR}, min_photos={MIN_PHOTOS})...")
+
+    # Greedy centroid clustering (fast, deterministic, low memory)
+    centroids = []
+    members = []
+    for i in range(len(rows)):
+        e = embs[i]
+        if centroids:
+            sims = np.stack(centroids) @ e
+            best = int(np.argmax(sims))
+            if float(sims[best]) >= CLUSTER_THR:
+                members[best].append(i)
+                # Update running normalized centroid
+                c = centroids[best] * (len(members[best]) - 1) + e
+                centroids[best] = c / (np.linalg.norm(c) + 1e-12)
+                continue
+        centroids.append(e.copy())
+        members.append([i])
+
+    # Keep only clusters spanning >= MIN_PHOTOS unique photos, sorted largest first
+    big = []
+    for c, mem in zip(centroids, members):
+        uniq_uids = sorted({uids[idx] for idx in mem})
+        if len(uniq_uids) >= MIN_PHOTOS:
+            big.append((len(uniq_uids), c, mem, uniq_uids))
+    big.sort(key=lambda x: -x[0])
+
+    # Clear previous cluster mappings
+    conn.execute("DELETE FROM unknown_clusters")
+    conn.execute("DELETE FROM unknown_cluster_members")
+
+    print(f"Found {len(big)} recurring unknown people (>= {MIN_PHOTOS} photos):")
+    for rank, (cnt, centroid, mem, uniq_uids) in enumerate(big, 1):
+        slug = f"unknown-{rank:02d}"
+        conn.execute(
+            "INSERT INTO unknown_clusters (cluster_slug, centroid, photo_count) VALUES (?, ?, ?)",
+            (slug, centroid.astype(np.float16).tobytes(), cnt),
+        )
+        for idx in mem:
+            conn.execute(
+                "INSERT OR IGNORE INTO unknown_cluster_members (cluster_slug, face_id, photo_uid) VALUES (?, ?, ?)",
+                (slug, int(ids[idx]), uids[idx]),
+            )
+        for puid in uniq_uids:
+            try:
+                api_json("POST", f"/photos/{puid}/label", {"Name": slug, "Uncertainty": 10})
+            except Exception as e:
+                print(f"  WARN labeling {puid} -> {slug}: {e}")
+        print(f"  {slug}: {cnt} photos ({len(mem)} faces)")
+
+    conn.commit()
+    conn.close()
+    print("\nBrowse those labels in PhotoPrism, then run:")
+    print("  photoprism-face-rename unknown-01 \"Full Name\"")
+
+
+def cmd_rename(cluster_slug: str, person_name: str):
+    cluster_slug = cluster_slug.strip().lower()
+    person_name = person_name.strip()
+    if not cluster_slug or not person_name:
+        print("Usage: photoprism-face-rename <unknown-XX> <Name>")
+        sys.exit(1)
+
+    target_label = f"person-{slugify(person_name)}"
+    conn = sqlite3.connect(STATE_DB)
+    init_cluster_tables(conn)
+
+    mem_rows = conn.execute(
+        "SELECT face_id, photo_uid FROM unknown_cluster_members WHERE cluster_slug = ?",
+        (cluster_slug,),
+    ).fetchall()
+    if not mem_rows:
+        print(f"Cluster '{cluster_slug}' not found in {STATE_DB}. Run photoprism-face-cluster first.")
+        sys.exit(1)
+
+    face_ids = [r[0] for r in mem_rows]
+    photo_uids = sorted({r[1] for r in mem_rows})
+
+    # Fetch embeddings to enroll into refs.npz (up to 15 clean diverse faces)
+    placeholders = ",".join("?" for _ in face_ids)
+    emb_rows = conn.execute(
+        f"SELECT embedding FROM unknown_faces WHERE id IN ({placeholders}) ORDER BY det_score DESC, box_px DESC LIMIT 15",
+        face_ids,
+    ).fetchall()
+    new_embs = np.stack([np.frombuffer(r[0], dtype=np.float16).astype(np.float32) for r in emb_rows], axis=0)
+    new_embs /= (np.linalg.norm(new_embs, axis=1, keepdims=True) + 1e-12)
+    new_names = np.array([person_name] * len(new_embs))
+    new_years = np.array(["unknown"] * len(new_embs))
+
+    refs = np.load(REFS_NPZ, allow_pickle=False)
+    merged_embs = np.concatenate([refs["embs"].astype(np.float32), new_embs], axis=0)
+    merged_names = np.concatenate([refs["names"], new_names], axis=0)
+    merged_years = np.concatenate([refs["years"], new_years], axis=0)
+    tmp_npz = f"{REFS_NPZ}.tmp.npz"
+    np.savez(tmp_npz, embs=merged_embs, names=merged_names, years=merged_years)
+    os.replace(tmp_npz, REFS_NPZ)
+    print(f"Enrolled {len(new_embs)} embeddings for '{person_name}' into {REFS_NPZ}")
+
+    # Relabel photos in PhotoPrism: add person-<slug>, remove old unknown-XX label
+    labels = api_json("GET", "/labels?count=1000&all=true")
+    old_label_id = None
+    for lbl in labels:
+        if lbl.get("Slug") == cluster_slug:
+            old_label_id = lbl.get("ID")
+            break
+
+    for puid in photo_uids:
+        try:
+            api_json("POST", f"/photos/{puid}/label", {"Name": target_label, "Uncertainty": 10})
+            if old_label_id is not None:
+                api_json("DELETE", f"/photos/{puid}/label/{old_label_id}")
+        except Exception as e:
+            print(f"  WARN updating {puid}: {e}")
+
+    # Remove enrolled faces from unknown_faces so they won't re-cluster
+    conn.execute(f"DELETE FROM unknown_faces WHERE id IN ({placeholders})", face_ids)
+    conn.execute("DELETE FROM unknown_cluster_members WHERE cluster_slug = ?", (cluster_slug,))
+    conn.execute("DELETE FROM unknown_clusters WHERE cluster_slug = ?", (cluster_slug,))
+    conn.commit()
+    conn.close()
+
+    print(f"Renamed {cluster_slug} -> {target_label} on {len(photo_uids)} photos.")
+    print("Future photos of this person will be tagged automatically by face-tagger.")
+
+
+def main():
+    if len(sys.argv) < 2:
+        print("Usage: manage_unknowns.py <cluster | rename <unknown-XX> <Name>>")
+        sys.exit(1)
+    cmd = sys.argv[1]
+    if cmd == "cluster":
+        cmd_cluster()
+    elif cmd == "rename":
+        if len(sys.argv) < 4:
+            print("Usage: photoprism-face-rename <unknown-XX> <Name>")
+            sys.exit(1)
+        cmd_rename(sys.argv[2], " ".join(sys.argv[3:]))
+    else:
+        print(f"Unknown command: {cmd}")
+        sys.exit(1)
+
+
+if __name__ == "__main__":
+    main()

@@ -37,6 +37,34 @@ let
 
   sqlIn = names: lib.concatMapStringsSep ", " (n: "'${n}'") names;
 
+  prioritySql = ''
+    UPDATE labels SET label_priority = 10  WHERE label_slug LIKE 'person-%';
+    UPDATE labels SET label_priority = 5   WHERE label_slug = 'has-face';
+    UPDATE labels SET label_priority = 2   WHERE label_slug LIKE 'unknown-%';
+    UPDATE labels SET label_priority = 50  WHERE label_slug IN (${sqlIn extendedFamily});
+    UPDATE labels SET label_priority = 100 WHERE label_slug IN (${sqlIn coreFamily});
+  '';
+
+  clusterCmd = pkgs.writeShellScriptBin "photoprism-face-cluster" ''
+    set -euo pipefail
+    export FT_WORK_DIR="${workDir}"
+    "${pythonEnv}/bin/python3" "${scriptDir}/manage_unknowns.py" cluster
+    export MYSQL_PWD=${lib.escapeShellArg dbPass}
+    "${pkgs.mariadb}/bin/mariadb" -u photoprism --socket=/run/mysqld/mysqld.sock photoprism -e "
+      ${prioritySql}
+    "
+  '';
+
+  renameCmd = pkgs.writeShellScriptBin "photoprism-face-rename" ''
+    set -euo pipefail
+    export FT_WORK_DIR="${workDir}"
+    "${pythonEnv}/bin/python3" "${scriptDir}/manage_unknowns.py" rename "$@"
+    export MYSQL_PWD=${lib.escapeShellArg dbPass}
+    "${pkgs.mariadb}/bin/mariadb" -u photoprism --socket=/run/mysqld/mysqld.sock photoprism -e "
+      ${prioritySql}
+    "
+  '';
+
   runScript = pkgs.writeShellScript "face-tagger-run" ''
     set -euo pipefail
     export MYSQL_PWD=${lib.escapeShellArg dbPass}
@@ -59,14 +87,16 @@ let
     # Keep tiered label priorities in sync so newly created Person-* labels
     # appear in Library -> Labels in the right order.
     "$mariadb_bin" "''${mysql_args[@]}" -e "
-      UPDATE labels SET label_priority = 10  WHERE label_slug LIKE 'person-%';
-      UPDATE labels SET label_priority = 5   WHERE label_slug = 'has-face';
-      UPDATE labels SET label_priority = 50  WHERE label_slug IN (${sqlIn extendedFamily});
-      UPDATE labels SET label_priority = 100 WHERE label_slug IN (${sqlIn coreFamily});
+      ${prioritySql}
     "
   '';
 in
 {
+  environment.systemPackages = [
+    clusterCmd
+    renameCmd
+  ];
+
   systemd.tmpfiles.rules = [
     "d ${workDir} 0750 nathan media -"
     "d ${workDir}/models 0750 nathan media -"
