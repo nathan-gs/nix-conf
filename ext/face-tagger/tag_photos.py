@@ -87,14 +87,50 @@ def api_post_label(photo_uid: str, label_name: str, uncertainty: int = 10):
         resp.read()
 
 
+CORE_FAMILY = {"Femke", "Nathan", "Nikolaï", "Morgane"}
+EXTENDED_FAMILY = {
+    "Annita", "Wim", "Fernanda", "Amélie", "Arne", "Florian",
+    "Juliaan", "Jo", "Katrien", "Kate", "Anja", "Syrah", "Viola",
+}
+
+
 def format_people_names(names: list[str]) -> str:
     if not names:
         return ""
-    if len(names) == 1:
-        return names[0]
-    if len(names) == 2:
-        return f"{names[0]} & {names[1]}"
-    return ", ".join(names[:-1]) + f" & {names[-1]}"
+    name_set = set(names)
+    others = [n for n in names if n not in CORE_FAMILY]
+    core_present = [n for n in names if n in CORE_FAMILY]
+
+    def join_list(items: list[str]) -> str:
+        if len(items) == 1:
+            return items[0]
+        if len(items) == 2:
+            return f"{items[0]} & {items[1]}"
+        return ", ".join(items[:-1]) + f" & {items[-1]}"
+
+    # Full core family present -> collapse to "Family"
+    if CORE_FAMILY.issubset(name_set):
+        if not others:
+            return "Family"
+        if len(others) <= 2:
+            return join_list(["Family"] + others)
+        if all(n in EXTENDED_FAMILY for n in others):
+            return "Family & relatives"
+        return "Family & friends"
+
+    # Up to 3 people: list every name explicitly
+    if len(names) <= 3:
+        return join_list(names)
+
+    # Larger groups (> 3 people): keep core family named, summarize the rest
+    if core_present:
+        if all(n in EXTENDED_FAMILY for n in others):
+            return f"{join_list(core_present)} & family"
+        return f"{join_list(core_present)} & friends"
+
+    if all(n in EXTENDED_FAMILY for n in others):
+        return "Extended family"
+    return "Group"
 
 
 def fix_person_title(photo_uid: str, slug_to_name: dict[str, str]):
@@ -120,6 +156,8 @@ def fix_person_title(photo_uid: str, slug_to_name: dict[str, str]):
         new_title = f"{people_str} / {rest}"
     else:
         new_title = people_str
+    if len(new_title) > 100:
+        new_title = new_title[:97].rstrip() + "..."
     req = urllib.request.Request(
         f"{API}/photos/{photo_uid}",
         data=json.dumps({"Title": new_title, "TitleSrc": "manual"}).encode("utf-8"),
