@@ -99,6 +99,8 @@ def match_embedding(emb: np.ndarray, ref_embs: np.ndarray, ref_names: np.ndarray
         return best_person, best_sim
     if best_sim >= MATCH_THR and (best_sim - second_sim) >= MARGIN_THR:
         return best_person, best_sim
+    if best_sim >= 0.40 and (best_sim - second_sim) >= 0.07:
+        return best_person, best_sim
     return None, best_sim
 
 
