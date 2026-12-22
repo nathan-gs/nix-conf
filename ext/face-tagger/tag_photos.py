@@ -147,6 +147,10 @@ def match_embedding(emb: np.ndarray, ref_embs: np.ndarray, ref_names: np.ndarray
     # Allow 0.40+ when all top-5 nearest reference embeddings agree unanimously.
     if top5_unanimous and best_sim >= 0.40:
         return best_person, best_sim
+    # Allow 0.35+ when all top-5 agree unanimously with a clear margin (>= 0.08)
+    # over the second-best person (catches side angles / expressions of known family).
+    if top5_unanimous and best_sim >= 0.35 and (best_sim - second_sim) >= 0.08:
+        return best_person, best_sim
     return None, best_sim
 
 
