@@ -51,11 +51,15 @@ let
     "${pythonEnv}/bin/python3" "${scriptDir}/manage_unknowns.py" cluster
     "${pythonEnv}/bin/python3" "${scriptDir}/manage_unknowns.py" sync-priorities
 
-    # Safe online backup of refs.npz + state.db (WAL-safe) to OneDrive backup folder.
+    # Safe online backup of refs.npz + manual_refs.npz + state.db (WAL-safe) to OneDrive backup folder.
     mkdir -pm 0770 "${backupDir}"
     if [ -f "${workDir}/refs.npz" ]; then
       install -m 0644 "${workDir}/refs.npz" "${backupDir}/refs.npz.tmp"
       mv -f "${backupDir}/refs.npz.tmp" "${backupDir}/refs.npz"
+    fi
+    if [ -f "${workDir}/manual_refs.npz" ]; then
+      install -m 0644 "${workDir}/manual_refs.npz" "${backupDir}/manual_refs.npz.tmp"
+      mv -f "${backupDir}/manual_refs.npz.tmp" "${backupDir}/manual_refs.npz"
     fi
     if [ -f "${workDir}/state.db" ]; then
       "${pythonEnv}/bin/python3" -c '
