@@ -46,6 +46,7 @@ let
     set -euo pipefail
     export FT_WORK_DIR="${workDir}"
     export FT_PHOTOS_TSV=""
+    export FT_LIMIT="''${FT_LIMIT:-1000}"
     "${pythonEnv}/bin/python3" "${scriptDir}/tag_photos.py"
     "${pythonEnv}/bin/python3" "${scriptDir}/manage_unknowns.py" cluster
     "${pythonEnv}/bin/python3" "${scriptDir}/manage_unknowns.py" sync-priorities
@@ -106,13 +107,15 @@ in
     };
   };
 
-  systemd.timers.photoprism-face-tagger = {
-    description = "Daily incremental InsightFace photo tagging";
-    wantedBy = [ "timers.target" ];
-    timerConfig = {
-      OnCalendar = "*-*-* 06:00:00";
-      Persistent = true;
-      RandomizedDelaySec = "15m";
-    };
-  };
+  # Timer disabled while reviewing in manual 1,000-photo batches.
+  # Re-enable after the backfill completes.
+  # systemd.timers.photoprism-face-tagger = {
+  #   description = "Daily incremental InsightFace photo tagging";
+  #   wantedBy = [ "timers.target" ];
+  #   timerConfig = {
+  #     OnCalendar = "*-*-* 06:00:00";
+  #     Persistent = true;
+  #     RandomizedDelaySec = "15m";
+  #   };
+  # };
 }
