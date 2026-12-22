@@ -337,8 +337,20 @@ EXTENDED_FAMILY = {
     "person-arne", "person-florian", "person-juliaan", "person-jo",
     "person-katrien", "person-kate", "person-anja", "person-syrah", "person-viola",
 }
-# Work contacts / colleagues (low label priority, grouped as "collaborators" in photo titles).
-WORK_PEOPLE = set()
+# Work contacts / colleagues (low label priority; read from runtime file so full names stay out of git).
+def load_work_slugs(path: str) -> set[str]:
+    if not os.path.isfile(path):
+        return set()
+    out = set()
+    with open(path, "r", encoding="utf-8") as f:
+        for line in f:
+            s = line.strip()
+            if s and not s.startswith("#"):
+                out.add(f"person-{slugify(s)}")
+    return out
+
+
+WORK_PEOPLE = load_work_slugs(f"{WORK_DIR}/work_people.txt")
 
 
 def cmd_sync_priorities():

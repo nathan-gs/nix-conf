@@ -92,8 +92,20 @@ EXTENDED_FAMILY = {
     "Annita", "Wim", "Fernanda", "Amélie", "Arne", "Florian",
     "Juliaan", "Jo", "Katrien", "Kate", "Anja", "Syrah", "Viola",
 }
-# Work contacts / colleagues (grouped as "collaborators" in photo titles).
-WORK_PEOPLE: set[str] = set()
+# Work contacts / colleagues (read from runtime file so full names stay out of git).
+def load_work_people(path: str) -> set[str]:
+    if not os.path.isfile(path):
+        return set()
+    out = set()
+    with open(path, "r", encoding="utf-8") as f:
+        for line in f:
+            s = line.strip()
+            if s and not s.startswith("#"):
+                out.add(s)
+    return out
+
+
+WORK_PEOPLE: set[str] = load_work_people(f"{WORK_DIR}/work_people.txt")
 
 
 def format_people_names(names: list[str]) -> str:
