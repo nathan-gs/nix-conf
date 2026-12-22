@@ -115,7 +115,7 @@ def cmd_cluster():
             )
         for puid in uniq_uids:
             try:
-                api_json("POST", f"/photos/{puid}/label", {"Name": slug, "Uncertainty": 10})
+                api_json("POST", f"/photos/{puid}/label", {"Name": slug, "Uncertainty": 50})
             except Exception as e:
                 print(f"  WARN labeling {puid} -> {slug}: {e}")
         print(f"  {slug}: {cnt} photos ({len(mem)} faces)")
@@ -219,6 +219,8 @@ def cmd_sync_priorities():
             want = 10
         elif slug == "has-face":
             want = 5
+        elif slug == "has-unknown":
+            want = 4
         elif slug.startswith("unknown-"):
             want = 2
         else:

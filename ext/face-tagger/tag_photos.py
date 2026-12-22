@@ -78,9 +78,9 @@ def fetch_all_photos_api():
     return rows
 
 
-def api_post_label(photo_uid: str, label_name: str):
+def api_post_label(photo_uid: str, label_name: str, uncertainty: int = 10):
     url = f"{API}/photos/{photo_uid}/label"
-    data = json.dumps({"Name": label_name, "Uncertainty": 10}).encode("utf-8")
+    data = json.dumps({"Name": label_name, "Uncertainty": uncertainty}).encode("utf-8")
     req = urllib.request.Request(url, data=data, method="POST")
     req.add_header("Content-Type", "application/json")
     with urllib.request.urlopen(req, timeout=15) as resp:
@@ -219,9 +219,9 @@ def main():
             continue
 
         labels = set()
+        has_unknown = False
         if results:
             n_with_face += 1
-            labels.add("has-face")
             try:
                 iyr = int(yr)
             except ValueError:
@@ -235,16 +235,29 @@ def main():
                 else:
                     if sc >= UNKNOWN_MIN_DET and bw >= UNKNOWN_MIN_PX:
                         n_unknown += 1
+                        has_unknown = True
                         if not dry_run:
                             conn.execute(
                                 "INSERT INTO unknown_faces (photo_uid, det_score, box_px, embedding) VALUES (?, ?, ?, ?)",
                                 (uid, float(sc), bw, emb.astype(np.float16).tobytes()),
                             )
+            if has_unknown:
+                labels.add("has-unknown")
+            labels.add("has-face")
 
-        if labels and not dry_run:
-            for lbl in sorted(labels):
+        # Post person-* labels first; has-unknown and has-face strictly last (and higher uncertainty
+        # so they never take over PhotoPrism's photo title).
+        ordered_labels = sorted(l for l in labels if l not in ("has-unknown", "has-face"))
+        if "has-unknown" in labels:
+            ordered_labels.append("has-unknown")
+        if "has-face" in labels:
+            ordered_labels.append("has-face")
+
+        if ordered_labels and not dry_run:
+            for lbl in ordered_labels:
+                unc = 50 if lbl in ("has-unknown", "has-face") else 25
                 try:
-                    api_post_label(uid, lbl)
+                    api_post_label(uid, lbl, uncertainty=unc)
                 except Exception as e:
                     n_err += 1
                     if n_err <= 20:
