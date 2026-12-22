@@ -32,6 +32,10 @@ STRONG_THR = 0.55
 UNKNOWN_MIN_DET = 0.70
 UNKNOWN_MIN_PX = 40
 THREADS = int(os.environ.get("FT_THREADS", "2"))
+MIN_BIRTH_YEAR = {
+    "Morgane": 2018,
+    "Nikolaï": 2015,
+}
 
 
 def log(msg: str):
@@ -107,7 +111,7 @@ def init_db():
     return conn
 
 
-def match_embedding(emb: np.ndarray, ref_embs: np.ndarray, ref_names: np.ndarray, face_px: int = 100):
+def match_embedding(emb: np.ndarray, ref_embs: np.ndarray, ref_names: np.ndarray, face_px: int = 100, photo_year: int = 0):
     sims = ref_embs @ emb
     order = np.argsort(sims)[::-1]
     best_person = None
@@ -116,6 +120,10 @@ def match_embedding(emb: np.ndarray, ref_embs: np.ndarray, ref_names: np.ndarray
     seen_best = False
     for idx in order[:40]:
         p = str(ref_names[idx])
+        # Birth-year sanity guard (prevents pre-birth sibling mix-ups)
+        min_yr = MIN_BIRTH_YEAR.get(p)
+        if min_yr and 1900 < photo_year < min_yr:
+            continue
         s = float(sims[idx])
         if not seen_best:
             best_person = p
@@ -124,12 +132,20 @@ def match_embedding(emb: np.ndarray, ref_embs: np.ndarray, ref_names: np.ndarray
         elif p != best_person:
             second_sim = s
             break
+    if best_person is None:
+        return None, -1.0
+    top5_names = {str(ref_names[idx]) for idx in order[:5]}
+    top5_unanimous = (len(top5_names) == 1 and best_person in top5_names)
+
     if best_sim >= STRONG_THR:
         return best_person, best_sim
     if best_sim >= MATCH_THR and (best_sim - second_sim) >= MARGIN_THR:
         return best_person, best_sim
     # Only allow the lower 0.40 threshold for small/distant faces (< 60px).
     if face_px < 60 and best_sim >= 0.40 and (best_sim - second_sim) >= 0.07:
+        return best_person, best_sim
+    # Allow 0.40+ when all top-5 nearest reference embeddings agree unanimously.
+    if top5_unanimous and best_sim >= 0.40:
         return best_person, best_sim
     return None, best_sim
 
@@ -206,9 +222,13 @@ def main():
         if results:
             n_with_face += 1
             labels.add("has-face")
+            try:
+                iyr = int(yr)
+            except ValueError:
+                iyr = 0
             for box, sc, emb in results:
                 bw = int(min(box[2] - box[0], box[3] - box[1]))
-                person, _ = match_embedding(emb, ref_embs, ref_names, face_px=bw)
+                person, _ = match_embedding(emb, ref_embs, ref_names, face_px=bw, photo_year=iyr)
                 if person:
                     labels.add(slug_map[person])
                     person_hits[person] = person_hits.get(person, 0) + 1
