@@ -88,18 +88,26 @@ in
 
   # Silence routine INFO lines (~45 lines every 5 min) and systemd lifecycle
   # chatter, while keeping WARNING/ERROR/PHP output and non-zero exit codes.
-  systemd.services.matomo-archive-processing.serviceConfig = {
-    ExecStart = lib.mkForce [
-      ""
-      "${pkgs.writeShellScript "matomo-archive-quiet" ''
-        set -euo pipefail
-        ${config.services.matomo.package}/bin/matomo-console core:archive \
-          --url=https://${matomoDomain} \
-          | ${pkgs.gawk}/bin/awk '!/^INFO[[:space:]]+\[/' >&2
-      ''}"
-    ];
-    LogLevelMax = "warning";
-    SyslogLevel = "warning";
+  systemd.services.matomo-archive-processing = {
+    # Matomo's CliMulti\Process::awkExistsAndRunsCorrectly() unconditionally
+    # shells out to `echo "..." | awk ... 2>/dev/null` even when `ps` is absent.
+    # Without awk in PATH, the right side exits 127 and occasionally closes the
+    # pipe before echo writes, logging "sh: line 1: echo: write error: Broken pipe".
+    # Only gawk is added here (not procps) to keep archiving on its existing path.
+    path = [ pkgs.gawk ];
+    serviceConfig = {
+      ExecStart = lib.mkForce [
+        ""
+        "${pkgs.writeShellScript "matomo-archive-quiet" ''
+          set -euo pipefail
+          ${config.services.matomo.package}/bin/matomo-console core:archive \
+            --url=https://${matomoDomain} \
+            | ${pkgs.gawk}/bin/awk '!/^INFO[[:space:]]+\[/' >&2
+        ''}"
+      ];
+      LogLevelMax = "warning";
+      SyslogLevel = "warning";
+    };
   };
 
   # Increase PHP memory limit for Matomo archive processing
