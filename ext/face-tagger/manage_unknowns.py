@@ -102,6 +102,7 @@ def cmd_cluster():
     conn.execute("DELETE FROM unknown_cluster_members")
 
     print(f"Found {len(big)} recurring unknown people (>= {MIN_PHOTOS} photos):")
+    clustered_uids = set()
     for rank, (cnt, centroid, mem, uniq_uids) in enumerate(big, 1):
         slug = f"unknown-{rank:02d}"
         conn.execute(
@@ -116,9 +117,24 @@ def cmd_cluster():
         for puid in uniq_uids:
             try:
                 api_json("POST", f"/photos/{puid}/label", {"Name": slug, "Uncertainty": 50})
+                clustered_uids.add(puid)
             except Exception as e:
                 print(f"  WARN labeling {puid} -> {slug}: {e}")
         print(f"  {slug}: {cnt} photos ({len(mem)} faces)")
+
+    # Drop has-unknown from photos that already carry an unknown-NN label.
+    if clustered_uids:
+        labels = api_json("GET", "/labels?count=1000&all=true")
+        has_unknown_id = next((l.get("ID") for l in labels if l.get("Slug") == "has-unknown"), None)
+        if has_unknown_id is not None:
+            cleared = 0
+            for puid in sorted(clustered_uids):
+                try:
+                    api_json("DELETE", f"/photos/{puid}/label/{has_unknown_id}")
+                    cleared += 1
+                except Exception as e:
+                    print(f"  WARN removing has-unknown on {puid}: {e}")
+            print(f"Removed redundant has-unknown from {cleared} clustered photos.")
 
     conn.commit()
     conn.close()
