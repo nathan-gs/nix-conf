@@ -1,6 +1,7 @@
 # Daily incremental InsightFace tagger for PhotoPrism.
 #
-# Reads PhotoPrism's cached _720x720_fit.jpg thumbnails, matches faces against
+# Reads PhotoPrism's cached _1280x1024_fit.jpg thumbnails (falling back to
+# _720x720_fit.jpg), matches faces against
 # the reference bank in /var/lib/face-tagger/refs.npz, and writes native
 # PhotoPrism labels (`person-<slug>`, `has-face`, `unknown-XX`) via the local
 # REST API. Unmatched high-quality face embeddings are stored in state.db for

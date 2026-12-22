@@ -187,7 +187,10 @@ def main():
     person_hits = {}
 
     for i, (uid, fhash, yr) in enumerate(rows, 1):
-        tp = f"{THUMB_ROOT}/{fhash[0]}/{fhash[1]}/{fhash[2]}/{fhash}_720x720_fit.jpg"
+        base_t = f"{THUMB_ROOT}/{fhash[0]}/{fhash[1]}/{fhash[2]}/{fhash}"
+        tp = f"{base_t}_1280x1024_fit.jpg"
+        if not os.path.isfile(tp):
+            tp = f"{base_t}_720x720_fit.jpg"
         if not os.path.isfile(tp):
             n_miss += 1
             continue
