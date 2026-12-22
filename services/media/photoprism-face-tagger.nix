@@ -15,6 +15,7 @@ let
   ]);
 
   workDir = "/var/lib/face-tagger";
+  backupDir = "/media/documents/nathan/onedrive_nathan_personal/backup/face-tagger";
 
   # Include only the Python source files (avoids pulling __pycache__ etc. into the store).
   scriptDir = lib.fileset.toSource {
@@ -47,6 +48,24 @@ let
     "${pythonEnv}/bin/python3" "${scriptDir}/tag_photos.py"
     "${pythonEnv}/bin/python3" "${scriptDir}/manage_unknowns.py" cluster
     "${pythonEnv}/bin/python3" "${scriptDir}/manage_unknowns.py" sync-priorities
+
+    # Safe online backup of refs.npz + state.db (WAL-safe) to OneDrive backup folder.
+    mkdir -pm 0770 "${backupDir}"
+    if [ -f "${workDir}/refs.npz" ]; then
+      install -m 0644 "${workDir}/refs.npz" "${backupDir}/refs.npz.tmp"
+      mv -f "${backupDir}/refs.npz.tmp" "${backupDir}/refs.npz"
+    fi
+    if [ -f "${workDir}/state.db" ]; then
+      "${pythonEnv}/bin/python3" -c '
+import os, sqlite3
+src = sqlite3.connect("${workDir}/state.db")
+dst = sqlite3.connect("${backupDir}/state.db.tmp")
+src.backup(dst)
+dst.close()
+src.close()
+os.replace("${backupDir}/state.db.tmp", "${backupDir}/state.db")
+'
+    fi
   '';
 in
 {
@@ -62,8 +81,9 @@ in
 
   systemd.services.photoprism-face-tagger = {
     description = "Incremental InsightFace photo tagger for PhotoPrism";
-    after = [ "photoprism.service" ];
-    wants = [ "photoprism.service" ];
+    after = [ "photoprism.service" "media-documents.mount" ];
+    wants = [ "photoprism.service" "media-documents.mount" ];
+    unitConfig.RequiresMountsFor = "/media/documents";
     serviceConfig = {
       Type = "oneshot";
       User = "nathan";
@@ -80,7 +100,7 @@ in
       ProtectHome = true;
       ProtectKernelTunables = true;
       ProtectControlGroups = true;
-      ReadWritePaths = [ workDir ];
+      ReadWritePaths = [ workDir "/media/documents/nathan/onedrive_nathan_personal/backup" ];
       ReadOnlyPaths = [ "/var/lib/photoprism/cache/thumbnails" ];
     };
   };
