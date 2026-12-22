@@ -232,19 +232,46 @@ def cmd_rename(cluster_slug: str, person_name: str):
     # Check which photos still have other unknown faces BEFORE mutating SQLite
     # and commit the DB changes before touching refs.npz so a lock error can never
     # enroll duplicate embeddings.
-    p_ph = ",".join("?" for _ in photo_uids) if photo_uids else ""
     conn.execute(f"DELETE FROM unknown_faces WHERE id IN ({placeholders})", face_ids)
     conn.execute("DELETE FROM unknown_cluster_members WHERE cluster_slug = ?", (cluster_slug,))
     conn.execute("DELETE FROM unknown_clusters WHERE cluster_slug = ?", (cluster_slug,))
+
+    # Retroactively match any remaining unknown_faces in state.db against the newly
+    # enrolled embeddings (no image re-embedding needed — vectors are already stored).
+    retro_thr = float(os.environ.get("FT_RETRO_THR", "0.50"))
+    rem_rows = conn.execute("SELECT id, photo_uid, embedding FROM unknown_faces").fetchall()
+    retro_face_ids = []
+    retro_photo_uids = set()
+    if rem_rows and retro_thr > 0:
+        rem_embs = np.stack(
+            [np.frombuffer(r[2], dtype=np.float16).astype(np.float32) for r in rem_rows],
+            axis=0,
+        )
+        rem_embs /= (np.linalg.norm(rem_embs, axis=1, keepdims=True) + 1e-12)
+        best_sims = np.max(rem_embs @ new_embs.T, axis=1)
+        for idx in np.where(best_sims >= retro_thr)[0]:
+            retro_face_ids.append(rem_rows[int(idx)][0])
+            retro_photo_uids.add(rem_rows[int(idx)][1])
+        if retro_face_ids:
+            for k in range(0, len(retro_face_ids), 500):
+                ch = retro_face_ids[k:k + 500]
+                rph = ",".join("?" for _ in ch)
+                conn.execute(f"DELETE FROM unknown_faces WHERE id IN ({rph})", ch)
+                conn.execute(f"DELETE FROM unknown_cluster_members WHERE face_id IN ({rph})", ch)
+
+    all_photo_uids = sorted(set(photo_uids) | retro_photo_uids)
     still_unknown = set()
-    if photo_uids:
-        still_unknown = {
-            r[0]
-            for r in conn.execute(
-                f"SELECT DISTINCT photo_uid FROM unknown_faces WHERE photo_uid IN ({p_ph})",
-                photo_uids,
-            ).fetchall()
-        }
+    if all_photo_uids:
+        for k in range(0, len(all_photo_uids), 500):
+            ch = all_photo_uids[k:k + 500]
+            p_ph = ",".join("?" for _ in ch)
+            still_unknown.update(
+                r[0]
+                for r in conn.execute(
+                    f"SELECT DISTINCT photo_uid FROM unknown_faces WHERE photo_uid IN ({p_ph})",
+                    ch,
+                ).fetchall()
+            )
     conn.commit()
     conn.close()
 
@@ -266,10 +293,12 @@ def cmd_rename(cluster_slug: str, person_name: str):
             old_label_id = lbl.get("ID")
             break
 
-    for puid in photo_uids:
+    cluster_uid_set = set(photo_uids)
+    for puid in all_photo_uids:
         try:
-            api_json("POST", f"/photos/{puid}/label", {"Name": target_label, "Uncertainty": 10})
-            if old_label_id is not None:
+            unc = 10 if puid in cluster_uid_set else 25
+            api_json("POST", f"/photos/{puid}/label", {"Name": target_label, "Uncertainty": unc})
+            if puid in cluster_uid_set and old_label_id is not None:
                 api_json("DELETE", f"/photos/{puid}/label/{old_label_id}")
         except Exception as e:
             print(f"  WARN updating {puid}: {e}")
@@ -281,8 +310,8 @@ def cmd_rename(cluster_slug: str, person_name: str):
             has_unknown_id = lbl.get("ID")
             break
     cleared_hu = 0
-    if has_unknown_id is not None and photo_uids:
-        for puid in photo_uids:
+    if has_unknown_id is not None and all_photo_uids:
+        for puid in all_photo_uids:
             if puid not in still_unknown:
                 try:
                     api_json("DELETE", f"/photos/{puid}/label/{has_unknown_id}")
@@ -293,7 +322,12 @@ def cmd_rename(cluster_slug: str, person_name: str):
                 except Exception as e:
                     print(f"  WARN removing has-unknown on {puid}: {e}")
 
-    print(f"Renamed {cluster_slug} -> {target_label} on {len(photo_uids)} photos (cleared has-unknown on {cleared_hu}).")
+    extra_photos = len(retro_photo_uids - cluster_uid_set)
+    print(
+        f"Renamed {cluster_slug} -> {target_label} on {len(photo_uids)} photos "
+        f"(retroactively matched {len(retro_face_ids)} other unknown faces across {extra_photos} extra photos; "
+        f"cleared has-unknown on {cleared_hu})."
+    )
     print("Future photos of this person will be tagged automatically by face-tagger.")
 
 
