@@ -33,9 +33,17 @@ STRONG_THR = 0.55
 UNKNOWN_MIN_DET = 0.70
 UNKNOWN_MIN_PX = 40
 THREADS = int(os.environ.get("FT_THREADS", "2"))
-MIN_BIRTH_YEAR = {
-    "Morgane": 2018,
-    "Nikolaï": 2015,
+def load_people_config(work_dir: str) -> dict:
+    path = f"{work_dir}/people.json"
+    if not os.path.isfile(path):
+        return {}
+    with open(path, "r", encoding="utf-8") as f:
+        return json.load(f)
+
+
+_PEOPLE_CFG = load_people_config(WORK_DIR)
+MIN_BIRTH_YEAR: dict[str, int] = {
+    str(k): int(v) for k, v in (_PEOPLE_CFG.get("min_birth_year") or {}).items()
 }
 
 
@@ -87,25 +95,9 @@ def api_post_label(photo_uid: str, label_name: str, uncertainty: int = 10):
         resp.read()
 
 
-CORE_FAMILY = {"Femke", "Nathan", "Nikolaï", "Morgane"}
-EXTENDED_FAMILY = {
-    "Annita", "Wim", "Fernanda", "Amélie", "Arne", "Florian",
-    "Juliaan", "Jo", "Katrien", "Kate", "Anja", "Syrah", "Viola",
-}
-# Work contacts / colleagues (read from runtime file so full names stay out of git).
-def load_work_people(path: str) -> set[str]:
-    if not os.path.isfile(path):
-        return set()
-    out = set()
-    with open(path, "r", encoding="utf-8") as f:
-        for line in f:
-            s = line.strip()
-            if s and not s.startswith("#"):
-                out.add(s)
-    return out
-
-
-WORK_PEOPLE: set[str] = load_work_people(f"{WORK_DIR}/work_people.txt")
+CORE_FAMILY: set[str] = set(_PEOPLE_CFG.get("core_family") or [])
+EXTENDED_FAMILY: set[str] = set(_PEOPLE_CFG.get("extended_family") or [])
+WORK_PEOPLE: set[str] = set(_PEOPLE_CFG.get("work_people") or [])
 
 
 def format_people_names(names: list[str]) -> str:

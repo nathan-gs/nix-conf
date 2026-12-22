@@ -72,7 +72,7 @@ let
 
     # Safe online backup of refs.npz + refs_r100.npz + manual_refs.npz + state.db (WAL-safe) to OneDrive backup folder.
     mkdir -pm 0770 "${backupDir}"
-    for f in refs.npz refs_r100.npz manual_refs.npz work_people.txt; do
+    for f in refs.npz refs_r100.npz manual_refs.npz people.json; do
       if [ -f "${workDir}/$f" ]; then
         install -m 0644 "${workDir}/$f" "${backupDir}/$f.tmp"
         mv -f "${backupDir}/$f.tmp" "${backupDir}/$f"

@@ -331,26 +331,21 @@ def cmd_rename(cluster_slug: str, person_name: str):
     print("Future photos of this person will be tagged automatically by face-tagger.")
 
 
-CORE_FAMILY = {"person-femke", "person-nathan", "person-nikolai", "person-morgane"}
-EXTENDED_FAMILY = {
-    "person-annita", "person-wim", "person-fernanda", "person-amelie",
-    "person-arne", "person-florian", "person-juliaan", "person-jo",
-    "person-katrien", "person-kate", "person-anja", "person-syrah", "person-viola",
-}
-# Work contacts / colleagues (low label priority; read from runtime file so full names stay out of git).
-def load_work_slugs(path: str) -> set[str]:
+def load_people_slugs(work_dir: str) -> tuple[set[str], set[str], set[str]]:
+    path = f"{work_dir}/people.json"
     if not os.path.isfile(path):
-        return set()
-    out = set()
+        return set(), set(), set()
     with open(path, "r", encoding="utf-8") as f:
-        for line in f:
-            s = line.strip()
-            if s and not s.startswith("#"):
-                out.add(f"person-{slugify(s)}")
-    return out
+        cfg = json.load(f)
+    to_slugs = lambda items: {f"person-{slugify(str(n))}" for n in (items or [])}
+    return (
+        to_slugs(cfg.get("core_family")),
+        to_slugs(cfg.get("extended_family")),
+        to_slugs(cfg.get("work_people")),
+    )
 
 
-WORK_PEOPLE = load_work_slugs(f"{WORK_DIR}/work_people.txt")
+CORE_FAMILY, EXTENDED_FAMILY, WORK_PEOPLE = load_people_slugs(WORK_DIR)
 
 
 def cmd_sync_priorities():
