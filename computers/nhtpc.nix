@@ -43,7 +43,7 @@
 
     # Media & web apps
     ../services/media/photoprism.nix
-    ../services/media/face-tagger.nix
+    ../services/media/photoprism-face-tagger.nix
     ../services/media/komga.nix
     ../services/media/jellyfin.nix
     ../services/media/matomo.nix

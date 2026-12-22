@@ -45,6 +45,35 @@ def slugify_person(name: str) -> str:
     return f"person-{s}"
 
 
+def api_get_json(path: str):
+    url = f"{API}{path}"
+    with urllib.request.urlopen(url, timeout=30) as resp:
+        return json.loads(resp.read().decode("utf-8"))
+
+
+def fetch_all_photos_api():
+    """Fetch (photo_uid, file_hash, year) for all active images via PhotoPrism API."""
+    rows = []
+    offset = 0
+    page_size = 1000
+    while True:
+        batch = api_get_json(
+            f"/photos?count={page_size}&offset={offset}&merged=true&type=image&order=newest"
+        )
+        if not batch:
+            break
+        for p in batch:
+            uid = p.get("UID")
+            fhash = p.get("Hash")
+            yr = str(p.get("Year", ""))
+            if uid and fhash:
+                rows.append((uid, fhash, yr))
+        if len(batch) < page_size:
+            break
+        offset += page_size
+    return rows
+
+
 def api_post_label(photo_uid: str, label_name: str):
     url = f"{API}/photos/{photo_uid}/label"
     data = json.dumps({"Name": label_name, "Uncertainty": 10}).encode("utf-8")
@@ -124,12 +153,21 @@ def main():
     log(f"Already processed in state.db: {len(done)}")
 
     rows = []
-    with open(PHOTOS_TSV, "r", encoding="utf-8", errors="replace") as f:
-        for line in f:
-            parts = line.rstrip("\n").split("\t")
-            if len(parts) < 3:
-                continue
-            uid, fhash, yr = parts[0], parts[1], parts[2]
+    if os.path.isfile(PHOTOS_TSV):
+        with open(PHOTOS_TSV, "r", encoding="utf-8", errors="replace") as f:
+            for line in f:
+                parts = line.rstrip("\n").split("\t")
+                if len(parts) < 3:
+                    continue
+                uid, fhash, yr = parts[0], parts[1], parts[2]
+                if uid in done:
+                    continue
+                rows.append((uid, fhash, yr))
+                if limit and len(rows) >= limit:
+                    break
+    else:
+        log("Fetching active image list from PhotoPrism API...")
+        for uid, fhash, yr in fetch_all_photos_api():
             if uid in done:
                 continue
             rows.append((uid, fhash, yr))

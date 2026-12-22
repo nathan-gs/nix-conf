@@ -195,9 +195,43 @@ def cmd_rename(cluster_slug: str, person_name: str):
     print("Future photos of this person will be tagged automatically by face-tagger.")
 
 
+CORE_FAMILY = {"person-femke", "person-nathan", "person-nikolai", "person-morgane"}
+EXTENDED_FAMILY = {
+    "person-annita", "person-wim", "person-fernanda", "person-amelie",
+    "person-arne", "person-florian", "person-juliaan", "person-jo",
+    "person-katrien", "person-kate", "person-anja", "person-syrah", "person-viola",
+}
+
+
+def cmd_sync_priorities():
+    labels = api_json("GET", "/labels?count=1000&all=true")
+    updated = 0
+    for lbl in labels:
+        slug = lbl.get("Slug", "")
+        uid = lbl.get("UID")
+        if not uid:
+            continue
+        if slug in CORE_FAMILY:
+            want = 100
+        elif slug in EXTENDED_FAMILY:
+            want = 50
+        elif slug.startswith("person-"):
+            want = 10
+        elif slug == "has-face":
+            want = 5
+        elif slug.startswith("unknown-"):
+            want = 2
+        else:
+            continue
+        if lbl.get("Priority") != want:
+            api_json("PUT", f"/labels/{uid}", {"Priority": want})
+            updated += 1
+    print(f"Synced label priorities ({updated} updated).")
+
+
 def main():
     if len(sys.argv) < 2:
-        print("Usage: manage_unknowns.py <cluster | rename <unknown-XX> <Name>>")
+        print("Usage: manage_unknowns.py <cluster | rename <unknown-XX> <Name> | sync-priorities>")
         sys.exit(1)
     cmd = sys.argv[1]
     if cmd == "cluster":
@@ -207,6 +241,8 @@ def main():
             print("Usage: photoprism-face-rename <unknown-XX> <Name>")
             sys.exit(1)
         cmd_rename(sys.argv[2], " ".join(sys.argv[3:]))
+    elif cmd == "sync-priorities":
+        cmd_sync_priorities()
     else:
         print(f"Unknown command: {cmd}")
         sys.exit(1)
