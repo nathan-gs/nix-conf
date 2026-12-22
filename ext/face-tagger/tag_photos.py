@@ -271,11 +271,10 @@ def main():
                 "INSERT OR REPLACE INTO processed (photo_uid, face_count, labels_json, ts) VALUES (?, ?, ?, ?)",
                 (uid, len(results), json.dumps(sorted(labels)), datetime.now().isoformat(timespec="seconds")),
             )
+            conn.commit()
 
         n_proc += 1
         if n_proc % 200 == 0:
-            if not dry_run:
-                conn.commit()
             elapsed = time.time() - t0
             rate = n_proc / elapsed if elapsed > 0 else 0
             eta_m = ((total - i) / rate / 60.0) if rate > 0 else 0

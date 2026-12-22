@@ -58,7 +58,8 @@ def cmd_cluster():
         print(f"No state.db found at {STATE_DB}")
         sys.exit(1)
 
-    conn = sqlite3.connect(STATE_DB)
+    conn = sqlite3.connect(STATE_DB, timeout=60)
+    conn.execute("PRAGMA busy_timeout=60000;")
     init_cluster_tables(conn)
 
     rows = conn.execute("SELECT id, photo_uid, embedding FROM unknown_faces").fetchall()
@@ -172,7 +173,8 @@ def cmd_rename(cluster_slug: str, person_name: str):
         sys.exit(1)
 
     target_label = f"person-{slugify(person_name)}"
-    conn = sqlite3.connect(STATE_DB)
+    conn = sqlite3.connect(STATE_DB, timeout=60)
+    conn.execute("PRAGMA busy_timeout=60000;")
     init_cluster_tables(conn)
 
     mem_rows = conn.execute(
@@ -197,6 +199,26 @@ def cmd_rename(cluster_slug: str, person_name: str):
     new_names = np.array([person_name] * len(new_embs))
     new_years = np.array(["unknown"] * len(new_embs))
 
+    # Check which photos still have other unknown faces BEFORE mutating SQLite
+    # and commit the DB changes before touching refs.npz so a lock error can never
+    # enroll duplicate embeddings.
+    p_ph = ",".join("?" for _ in photo_uids) if photo_uids else ""
+    conn.execute(f"DELETE FROM unknown_faces WHERE id IN ({placeholders})", face_ids)
+    conn.execute("DELETE FROM unknown_cluster_members WHERE cluster_slug = ?", (cluster_slug,))
+    conn.execute("DELETE FROM unknown_clusters WHERE cluster_slug = ?", (cluster_slug,))
+    still_unknown = set()
+    if photo_uids:
+        still_unknown = {
+            r[0]
+            for r in conn.execute(
+                f"SELECT DISTINCT photo_uid FROM unknown_faces WHERE photo_uid IN ({p_ph})",
+                photo_uids,
+            ).fetchall()
+        }
+    conn.commit()
+    conn.close()
+
+    # Enroll into refs.npz only after the SQLite transaction succeeded
     refs = np.load(REFS_NPZ, allow_pickle=False)
     merged_embs = np.concatenate([refs["embs"].astype(np.float32), new_embs], axis=0)
     merged_names = np.concatenate([refs["names"], new_names], axis=0)
@@ -222,11 +244,6 @@ def cmd_rename(cluster_slug: str, person_name: str):
         except Exception as e:
             print(f"  WARN updating {puid}: {e}")
 
-    # Remove enrolled faces from unknown_faces so they won't re-cluster
-    conn.execute(f"DELETE FROM unknown_faces WHERE id IN ({placeholders})", face_ids)
-    conn.execute("DELETE FROM unknown_cluster_members WHERE cluster_slug = ?", (cluster_slug,))
-    conn.execute("DELETE FROM unknown_clusters WHERE cluster_slug = ?", (cluster_slug,))
-
     # Drop has-unknown only from photos that have NO remaining unknown faces
     has_unknown_id = None
     for lbl in labels:
@@ -235,14 +252,6 @@ def cmd_rename(cluster_slug: str, person_name: str):
             break
     cleared_hu = 0
     if has_unknown_id is not None and photo_uids:
-        p_ph = ",".join("?" for _ in photo_uids)
-        still_unknown = {
-            r[0]
-            for r in conn.execute(
-                f"SELECT DISTINCT photo_uid FROM unknown_faces WHERE photo_uid IN ({p_ph})",
-                photo_uids,
-            ).fetchall()
-        }
         for puid in photo_uids:
             if puid not in still_unknown:
                 try:
@@ -253,9 +262,6 @@ def cmd_rename(cluster_slug: str, person_name: str):
                         print(f"  WARN removing has-unknown on {puid}: {e}")
                 except Exception as e:
                     print(f"  WARN removing has-unknown on {puid}: {e}")
-
-    conn.commit()
-    conn.close()
 
     print(f"Renamed {cluster_slug} -> {target_label} on {len(photo_uids)} photos (cleared has-unknown on {cleared_hu}).")
     print("Future photos of this person will be tagged automatically by face-tagger.")
