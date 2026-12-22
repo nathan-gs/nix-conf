@@ -1,0 +1,218 @@
+#!/usr/bin/env python3
+"""Incremental InsightFace photo tagger -> native PhotoPrism labels (person-<name>, has-face)."""
+import json
+import os
+import re
+import sqlite3
+import sys
+import time
+import unicodedata
+import urllib.request
+from datetime import datetime
+
+import numpy as np
+from PIL import Image
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from face_engine import FaceEngine
+
+WORK_DIR = os.environ.get("FT_WORK_DIR", "/var/lib/face-tagger")
+THUMB_ROOT = os.environ.get("FT_THUMB_ROOT", "/var/lib/photoprism/cache/thumbnails")
+DET_MODEL = f"{WORK_DIR}/models/det_10g.onnx"
+REC_MODEL = f"{WORK_DIR}/models/w600k_r50.onnx"
+REFS_NPZ = f"{WORK_DIR}/refs.npz"
+STATE_DB = f"{WORK_DIR}/state.db"
+PHOTOS_TSV = os.environ.get("FT_PHOTOS_TSV", f"{WORK_DIR}/all_photos.tsv")
+API = os.environ.get("FT_API", "http://127.0.0.1:2342/api/v1")
+
+DET_THR = 0.55
+MATCH_THR = 0.45
+MARGIN_THR = 0.05
+STRONG_THR = 0.55
+UNKNOWN_MIN_DET = 0.70
+UNKNOWN_MIN_PX = 40
+THREADS = int(os.environ.get("FT_THREADS", "2"))
+
+
+def log(msg: str):
+    line = f"[{datetime.now().astimezone().isoformat(timespec='seconds')}] {msg}"
+    print(line, flush=True)
+
+
+def slugify_person(name: str) -> str:
+    s = unicodedata.normalize("NFKD", name).encode("ascii", "ignore").decode("ascii")
+    s = re.sub(r"[^a-z0-9]+", "-", s.lower()).strip("-")
+    return f"person-{s}"
+
+
+def api_post_label(photo_uid: str, label_name: str):
+    url = f"{API}/photos/{photo_uid}/label"
+    data = json.dumps({"Name": label_name, "Uncertainty": 10}).encode("utf-8")
+    req = urllib.request.Request(url, data=data, method="POST")
+    req.add_header("Content-Type", "application/json")
+    with urllib.request.urlopen(req, timeout=15) as resp:
+        resp.read()
+
+
+def init_db():
+    conn = sqlite3.connect(STATE_DB)
+    conn.execute("PRAGMA journal_mode=WAL;")
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS processed (
+            photo_uid TEXT PRIMARY KEY,
+            face_count INTEGER,
+            labels_json TEXT,
+            ts TEXT
+        )
+    """)
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS unknown_faces (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            photo_uid TEXT,
+            det_score REAL,
+            box_px INTEGER,
+            embedding BLOB
+        )
+    """)
+    conn.commit()
+    return conn
+
+
+def match_embedding(emb: np.ndarray, ref_embs: np.ndarray, ref_names: np.ndarray):
+    sims = ref_embs @ emb
+    order = np.argsort(sims)[::-1]
+    best_person = None
+    best_sim = -1.0
+    second_sim = -1.0
+    seen_best = False
+    for idx in order[:40]:
+        p = str(ref_names[idx])
+        s = float(sims[idx])
+        if not seen_best:
+            best_person = p
+            best_sim = s
+            seen_best = True
+        elif p != best_person:
+            second_sim = s
+            break
+    if best_sim >= STRONG_THR:
+        return best_person, best_sim
+    if best_sim >= MATCH_THR and (best_sim - second_sim) >= MARGIN_THR:
+        return best_person, best_sim
+    return None, best_sim
+
+
+def main():
+    limit = int(os.environ.get("FT_LIMIT", "0"))
+    dry_run = os.environ.get("FT_DRY_RUN", "0") == "1"
+
+    if not os.path.isfile(REFS_NPZ) or not os.path.isfile(DET_MODEL) or not os.path.isfile(REC_MODEL):
+        log(f"Missing models or refs.npz in {WORK_DIR}; nothing to do.")
+        return
+
+    log(f"Starting InsightFace photo tagger (work_dir={WORK_DIR}, limit={limit}, dry_run={dry_run})")
+    refs = np.load(REFS_NPZ, allow_pickle=False)
+    ref_embs = refs["embs"].astype(np.float32)
+    ref_names = refs["names"]
+    slug_map = {str(n): slugify_person(str(n)) for n in set(ref_names.tolist())}
+    log(f"Loaded {len(ref_embs)} reference embeddings for {len(slug_map)} people")
+
+    conn = init_db()
+    done = {r[0] for r in conn.execute("SELECT photo_uid FROM processed")}
+    log(f"Already processed in state.db: {len(done)}")
+
+    rows = []
+    with open(PHOTOS_TSV, "r", encoding="utf-8", errors="replace") as f:
+        for line in f:
+            parts = line.rstrip("\n").split("\t")
+            if len(parts) < 3:
+                continue
+            uid, fhash, yr = parts[0], parts[1], parts[2]
+            if uid in done:
+                continue
+            rows.append((uid, fhash, yr))
+            if limit and len(rows) >= limit:
+                break
+
+    total = len(rows)
+    log(f"Photos to process this run: {total}")
+    if total == 0:
+        conn.close()
+        return
+
+    engine = FaceEngine(DET_MODEL, REC_MODEL, det_size=640, threads=THREADS)
+    t0 = time.time()
+    n_proc = n_with_face = n_unknown = n_err = n_miss = 0
+    person_hits = {}
+
+    for i, (uid, fhash, yr) in enumerate(rows, 1):
+        tp = f"{THUMB_ROOT}/{fhash[0]}/{fhash[1]}/{fhash[2]}/{fhash}_720x720_fit.jpg"
+        if not os.path.isfile(tp):
+            n_miss += 1
+            continue
+        try:
+            with Image.open(tp) as im:
+                im = im.convert("RGB")
+            results = engine.detect_and_embed(im, score_thr=DET_THR)
+        except Exception:
+            n_err += 1
+            continue
+
+        labels = set()
+        if results:
+            n_with_face += 1
+            labels.add("has-face")
+            for box, sc, emb in results:
+                person, _ = match_embedding(emb, ref_embs, ref_names)
+                if person:
+                    labels.add(slug_map[person])
+                    person_hits[person] = person_hits.get(person, 0) + 1
+                else:
+                    bw = int(min(box[2] - box[0], box[3] - box[1]))
+                    if sc >= UNKNOWN_MIN_DET and bw >= UNKNOWN_MIN_PX:
+                        n_unknown += 1
+                        if not dry_run:
+                            conn.execute(
+                                "INSERT INTO unknown_faces (photo_uid, det_score, box_px, embedding) VALUES (?, ?, ?, ?)",
+                                (uid, float(sc), bw, emb.astype(np.float16).tobytes()),
+                            )
+
+        if labels and not dry_run:
+            for lbl in sorted(labels):
+                try:
+                    api_post_label(uid, lbl)
+                except Exception as e:
+                    n_err += 1
+                    if n_err <= 20:
+                        log(f"WARN label {uid} -> {lbl}: {e}")
+
+        if not dry_run:
+            conn.execute(
+                "INSERT OR REPLACE INTO processed (photo_uid, face_count, labels_json, ts) VALUES (?, ?, ?, ?)",
+                (uid, len(results), json.dumps(sorted(labels)), datetime.now().isoformat(timespec="seconds")),
+            )
+
+        n_proc += 1
+        if n_proc % 200 == 0:
+            if not dry_run:
+                conn.commit()
+            elapsed = time.time() - t0
+            rate = n_proc / elapsed if elapsed > 0 else 0
+            eta_m = ((total - i) / rate / 60.0) if rate > 0 else 0
+            log(
+                f"Progress: {i}/{total} (proc={n_proc}, faces={n_with_face}, unknown={n_unknown}, "
+                f"miss={n_miss}, err={n_err}) yr={yr} rate={rate:.2f} img/s ETA={eta_m:.0f}m"
+            )
+
+    if not dry_run:
+        conn.commit()
+    conn.close()
+
+    top = sorted(person_hits.items(), key=lambda x: -x[1])[:20]
+    log(f"DONE! proc={n_proc}, with_face={n_with_face}, unknown_saved={n_unknown}, miss={n_miss}, err={n_err} in {time.time()-t0:.1f}s")
+    if top:
+        log("Top matched people: " + ", ".join(f"{k}={v}" for k, v in top))
+
+
+if __name__ == "__main__":
+    main()
