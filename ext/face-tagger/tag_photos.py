@@ -110,12 +110,30 @@ def init_db():
     return conn
 
 
-def match_embedding(emb: np.ndarray, ref_embs: np.ndarray, ref_names: np.ndarray, face_px: int = 100, photo_year: int = 0):
-    sims = ref_embs @ emb
-    order = np.argsort(sims)[::-1]
+def match_embedding(
+    emb: np.ndarray,
+    ref_embs: np.ndarray,
+    ref_names: np.ndarray,
+    face_px: int = 100,
+    photo_year: int = 0,
+    ref_years: np.ndarray | None = None,
+):
+    raw_sims = ref_embs @ emb
+    adj_sims = raw_sims
+    if photo_year > 1900 and ref_years is not None:
+        # Gentle year-proximity nudge for ranking & margin (raw similarity still gates thresholds).
+        adj_sims = raw_sims.copy()
+        valid = ref_years > 1900
+        diff = np.abs(ref_years - photo_year)
+        adj_sims[valid & (diff == 0)] += 0.02
+        adj_sims[valid & (diff == 1)] += 0.01
+        adj_sims[valid & (diff >= 4)] -= 0.01
+
+    order = np.argsort(adj_sims)[::-1]
     best_person = None
+    best_adj = -1.0
     best_sim = -1.0
-    second_sim = -1.0
+    second_adj = -1.0
     seen_best = False
     for idx in order[:40]:
         p = str(ref_names[idx])
@@ -123,32 +141,34 @@ def match_embedding(emb: np.ndarray, ref_embs: np.ndarray, ref_names: np.ndarray
         min_yr = MIN_BIRTH_YEAR.get(p)
         if min_yr and 1900 < photo_year < min_yr:
             continue
-        s = float(sims[idx])
+        sa = float(adj_sims[idx])
         if not seen_best:
             best_person = p
-            best_sim = s
+            best_adj = sa
+            best_sim = float(raw_sims[idx])
             seen_best = True
         elif p != best_person:
-            second_sim = s
+            second_adj = sa
             break
     if best_person is None:
         return None, -1.0
     top5_names = {str(ref_names[idx]) for idx in order[:5]}
     top5_unanimous = (len(top5_names) == 1 and best_person in top5_names)
+    margin = best_adj - second_adj
 
     if best_sim >= STRONG_THR:
         return best_person, best_sim
-    if best_sim >= MATCH_THR and (best_sim - second_sim) >= MARGIN_THR:
+    if best_sim >= MATCH_THR and margin >= MARGIN_THR:
         return best_person, best_sim
     # Only allow the lower 0.40 threshold for small/distant faces (< 60px).
-    if face_px < 60 and best_sim >= 0.40 and (best_sim - second_sim) >= 0.07:
+    if face_px < 60 and best_sim >= 0.40 and margin >= 0.07:
         return best_person, best_sim
     # Allow 0.40+ when all top-5 nearest reference embeddings agree unanimously.
     if top5_unanimous and best_sim >= 0.40:
         return best_person, best_sim
     # Allow 0.38+ when all top-5 agree unanimously with a clear margin (>= 0.08)
     # over the second-best person (catches side angles / expressions of known family).
-    if top5_unanimous and best_sim >= 0.38 and (best_sim - second_sim) >= 0.08:
+    if top5_unanimous and best_sim >= 0.38 and margin >= 0.08:
         return best_person, best_sim
     return None, best_sim
 
@@ -165,6 +185,7 @@ def main():
     refs = np.load(REFS_NPZ, allow_pickle=False)
     ref_embs = refs["embs"].astype(np.float32)
     ref_names = refs["names"]
+    ref_years = np.array([int(y) if str(y).isdigit() else -1 for y in refs["years"]], dtype=np.int32)
     slug_map = {str(n): slugify_person(str(n)) for n in set(ref_names.tolist())}
     log(f"Loaded {len(ref_embs)} reference embeddings for {len(slug_map)} people")
 
@@ -231,7 +252,9 @@ def main():
                 iyr = 0
             for box, sc, emb in results:
                 bw = int(min(box[2] - box[0], box[3] - box[1]))
-                person, _ = match_embedding(emb, ref_embs, ref_names, face_px=bw, photo_year=iyr)
+                person, _ = match_embedding(
+                    emb, ref_embs, ref_names, face_px=bw, photo_year=iyr, ref_years=ref_years
+                )
                 if person:
                     labels.add(slug_map[person])
                     person_hits[person] = person_hits.get(person, 0) + 1
