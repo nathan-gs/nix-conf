@@ -188,10 +188,35 @@ def cmd_rename(cluster_slug: str, person_name: str):
     conn.execute(f"DELETE FROM unknown_faces WHERE id IN ({placeholders})", face_ids)
     conn.execute("DELETE FROM unknown_cluster_members WHERE cluster_slug = ?", (cluster_slug,))
     conn.execute("DELETE FROM unknown_clusters WHERE cluster_slug = ?", (cluster_slug,))
+
+    # Drop has-unknown only from photos that have NO remaining unknown faces
+    has_unknown_id = None
+    for lbl in labels:
+        if lbl.get("Slug") == "has-unknown":
+            has_unknown_id = lbl.get("ID")
+            break
+    cleared_hu = 0
+    if has_unknown_id is not None and photo_uids:
+        p_ph = ",".join("?" for _ in photo_uids)
+        still_unknown = {
+            r[0]
+            for r in conn.execute(
+                f"SELECT DISTINCT photo_uid FROM unknown_faces WHERE photo_uid IN ({p_ph})",
+                photo_uids,
+            ).fetchall()
+        }
+        for puid in photo_uids:
+            if puid not in still_unknown:
+                try:
+                    api_json("DELETE", f"/photos/{puid}/label/{has_unknown_id}")
+                    cleared_hu += 1
+                except Exception as e:
+                    print(f"  WARN removing has-unknown on {puid}: {e}")
+
     conn.commit()
     conn.close()
 
-    print(f"Renamed {cluster_slug} -> {target_label} on {len(photo_uids)} photos.")
+    print(f"Renamed {cluster_slug} -> {target_label} on {len(photo_uids)} photos (cleared has-unknown on {cleared_hu}).")
     print("Future photos of this person will be tagged automatically by face-tagger.")
 
 
