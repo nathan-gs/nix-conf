@@ -39,8 +39,7 @@ MIN_BIRTH_YEAR = {
 
 
 def log(msg: str):
-    line = f"[{datetime.now().astimezone().isoformat(timespec='seconds')}] {msg}"
-    print(line, flush=True)
+    print(msg, flush=True)
 
 
 def slugify_person(name: str) -> str:

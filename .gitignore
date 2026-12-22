@@ -4,3 +4,4 @@ esphome/secrets.yaml
 result
 .claude
 .env
+ext/face-tagger/__pycache__
