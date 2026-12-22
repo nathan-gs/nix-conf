@@ -122,19 +122,37 @@ def cmd_cluster():
                 print(f"  WARN labeling {puid} -> {slug}: {e}")
         print(f"  {slug}: {cnt} photos ({len(mem)} faces)")
 
-    # Drop has-unknown from photos that already carry an unknown-NN label.
+    # Drop has-unknown only from photos that have no remaining unclustered unknown faces.
     if clustered_uids:
+        sorted_uids = sorted(clustered_uids)
+        p_ph = ",".join("?" for _ in sorted_uids)
+        still_unclustered = {
+            r[0]
+            for r in conn.execute(
+                f"""
+                SELECT DISTINCT uf.photo_uid
+                FROM unknown_faces uf
+                LEFT JOIN unknown_cluster_members m ON m.face_id = uf.id
+                WHERE uf.photo_uid IN ({p_ph}) AND m.face_id IS NULL
+                """,
+                sorted_uids,
+            ).fetchall()
+        }
         labels = api_json("GET", "/labels?count=1000&all=true")
         has_unknown_id = next((l.get("ID") for l in labels if l.get("Slug") == "has-unknown"), None)
         if has_unknown_id is not None:
             cleared = 0
-            for puid in sorted(clustered_uids):
-                try:
-                    api_json("DELETE", f"/photos/{puid}/label/{has_unknown_id}")
-                    cleared += 1
-                except Exception as e:
-                    print(f"  WARN removing has-unknown on {puid}: {e}")
-            print(f"Removed redundant has-unknown from {cleared} clustered photos.")
+            for puid in sorted_uids:
+                if puid not in still_unclustered:
+                    try:
+                        api_json("DELETE", f"/photos/{puid}/label/{has_unknown_id}")
+                        cleared += 1
+                    except Exception as e:
+                        print(f"  WARN removing has-unknown on {puid}: {e}")
+            print(
+                f"Removed redundant has-unknown from {cleared} clustered photos "
+                f"({len(still_unclustered)} kept due to other unknown faces)."
+            )
 
     conn.commit()
     conn.close()
