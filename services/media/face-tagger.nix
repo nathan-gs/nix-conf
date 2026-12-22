@@ -83,9 +83,10 @@ let
     export FT_WORK_DIR="${workDir}"
     export FT_PHOTOS_TSV="${workDir}/all_photos.tsv"
     "${pythonEnv}/bin/python3" "${scriptDir}/tag_photos.py"
+    "${pythonEnv}/bin/python3" "${scriptDir}/manage_unknowns.py" cluster
 
-    # Keep tiered label priorities in sync so newly created Person-* labels
-    # appear in Library -> Labels in the right order.
+    # Keep tiered label priorities in sync so newly created Person-* and
+    # Unknown-* labels appear in Library -> Labels in the right order.
     "$mariadb_bin" "''${mysql_args[@]}" -e "
       ${prioritySql}
     "
