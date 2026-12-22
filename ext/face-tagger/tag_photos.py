@@ -87,6 +87,50 @@ def api_post_label(photo_uid: str, label_name: str, uncertainty: int = 10):
         resp.read()
 
 
+def format_people_names(names: list[str]) -> str:
+    if not names:
+        return ""
+    if len(names) == 1:
+        return names[0]
+    if len(names) == 2:
+        return f"{names[0]} & {names[1]}"
+    return ", ".join(names[:-1]) + f" & {names[-1]}"
+
+
+def fix_person_title(photo_uid: str, slug_to_name: dict[str, str]):
+    """Replace PhotoPrism auto-generated 'Person-*' title prefix with tagged people's names."""
+    detail = api_get_json(f"/photos/{photo_uid}")
+    title = (detail.get("Title") or "").strip()
+    if not title.lower().startswith("person-"):
+        return False
+    person_slugs = sorted(
+        l["Label"]["Slug"]
+        for l in (detail.get("Labels") or [])
+        if l.get("Label") and l["Label"].get("Slug", "").startswith("person-")
+    )
+    if not person_slugs:
+        return False
+    display_names = [
+        slug_to_name.get(s) or s[len("person-"):].replace("-", " ").title()
+        for s in person_slugs
+    ]
+    people_str = format_people_names(display_names)
+    if " / " in title:
+        _, rest = title.split(" / ", 1)
+        new_title = f"{people_str} / {rest}"
+    else:
+        new_title = people_str
+    req = urllib.request.Request(
+        f"{API}/photos/{photo_uid}",
+        data=json.dumps({"Title": new_title, "TitleSrc": "manual"}).encode("utf-8"),
+        method="PUT",
+    )
+    req.add_header("Content-Type", "application/json")
+    with urllib.request.urlopen(req, timeout=15) as resp:
+        resp.read()
+    return True
+
+
 def init_db():
     conn = sqlite3.connect(STATE_DB)
     conn.execute("PRAGMA journal_mode=WAL;")
@@ -188,6 +232,7 @@ def main():
     ref_names = refs["names"]
     ref_years = np.array([int(y) if str(y).isdigit() else -1 for y in refs["years"]], dtype=np.int32)
     slug_map = {str(n): slugify_person(str(n)) for n in set(ref_names.tolist())}
+    slug_to_name = {v: k for k, v in slug_map.items()}
     log(f"Loaded {len(ref_embs)} reference embeddings for {len(slug_map)} people")
 
     conn = init_db()
@@ -289,6 +334,12 @@ def main():
                     n_err += 1
                     if n_err <= 20:
                         log(f"WARN label {uid} -> {lbl}: {e}")
+            try:
+                fix_person_title(uid, slug_to_name)
+            except Exception as e:
+                n_err += 1
+                if n_err <= 20:
+                    log(f"WARN title {uid}: {e}")
 
         if not dry_run:
             conn.execute(
