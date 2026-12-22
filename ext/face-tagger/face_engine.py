@@ -167,10 +167,34 @@ class FaceEngine:
         norms = np.linalg.norm(embs, axis=1, keepdims=True) + 1e-12
         return embs / norms
 
-    def detect_and_embed(self, im: Image.Image, score_thr: float = 0.5):
+    def detect_and_embed(self, im: Image.Image, score_thr: float = 0.5, return_crops: bool = False):
         dets = self.detect(im, score_thr=score_thr)
         if not dets:
             return []
         crops = [align_face_112(im, kps) for _, _, kps in dets]
         embs = self.embed_crops(crops)
+        if return_crops:
+            return [(dets[i][0], dets[i][1], embs[i], crops[i]) for i in range(len(dets))]
         return [(dets[i][0], dets[i][1], embs[i]) for i in range(len(dets))]
+
+
+class ArcFaceEmbedder:
+    """Standalone 112x112 -> 512-dim ArcFace ONNX embedder (e.g. glintr100.onnx)."""
+
+    def __init__(self, rec_path: str, threads: int = 2):
+        so = ort.SessionOptions()
+        so.intra_op_num_threads = threads
+        so.inter_op_num_threads = 1
+        so.log_severity_level = 3
+        self.sess = ort.InferenceSession(rec_path, sess_options=so, providers=["CPUExecutionProvider"])
+        self.input_name = self.sess.get_inputs()[0].name
+
+    def embed_crops(self, crops: list[Image.Image]) -> np.ndarray:
+        if not crops:
+            return np.zeros((0, 512), dtype=np.float32)
+        arr = np.stack([np.asarray(c, dtype=np.float32) for c in crops], axis=0)
+        arr = (arr - 127.5) / 127.5
+        arr = arr.transpose(0, 3, 1, 2)
+        embs = self.sess.run(None, {self.input_name: arr})[0].astype(np.float32)
+        norms = np.linalg.norm(embs, axis=1, keepdims=True) + 1e-12
+        return embs / norms

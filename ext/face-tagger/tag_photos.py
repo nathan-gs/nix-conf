@@ -17,10 +17,11 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from face_engine import FaceEngine
 
 WORK_DIR = os.environ.get("FT_WORK_DIR", "/var/lib/face-tagger")
+MODEL_DIR = os.environ.get("FT_MODEL_DIR", f"{WORK_DIR}/models")
 THUMB_ROOT = os.environ.get("FT_THUMB_ROOT", "/var/lib/photoprism/cache/thumbnails")
-DET_MODEL = f"{WORK_DIR}/models/det_10g.onnx"
-REC_MODEL = f"{WORK_DIR}/models/w600k_r50.onnx"
-REFS_NPZ = f"{WORK_DIR}/refs.npz"
+DET_MODEL = f"{MODEL_DIR}/det_10g.onnx"
+REC_MODEL = f"{MODEL_DIR}/glintr100.onnx"
+REFS_NPZ = os.environ.get("FT_REFS_NPZ", f"{WORK_DIR}/refs_r100.npz")
 STATE_DB = f"{WORK_DIR}/state.db"
 PHOTOS_TSV = os.environ.get("FT_PHOTOS_TSV", f"{WORK_DIR}/all_photos.tsv")
 API = os.environ.get("FT_API", "http://127.0.0.1:2342/api/v1")

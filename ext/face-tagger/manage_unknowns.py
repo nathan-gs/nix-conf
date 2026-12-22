@@ -12,7 +12,7 @@ import urllib.request
 import numpy as np
 
 WORK_DIR = os.environ.get("FT_WORK_DIR", "/var/lib/face-tagger")
-REFS_NPZ = f"{WORK_DIR}/refs.npz"
+REFS_NPZ = os.environ.get("FT_REFS_NPZ", f"{WORK_DIR}/refs_r100.npz")
 STATE_DB = f"{WORK_DIR}/state.db"
 API = os.environ.get("FT_API", "http://127.0.0.1:2342/api/v1")
 
@@ -102,6 +102,36 @@ def cmd_cluster():
     # Clear previous cluster mappings
     conn.execute("DELETE FROM unknown_clusters")
     conn.execute("DELETE FROM unknown_cluster_members")
+
+    # Build new slug -> set(photo_uid) map so stale unknown-NN labels from prior
+    # re-numberings can be stripped cleanly from PhotoPrism.
+    new_clusters = {}
+    for rank, (cnt, centroid, mem, uniq_uids) in enumerate(big, 1):
+        new_clusters[f"unknown-{rank:02d}"] = set(uniq_uids)
+
+    labels = api_json("GET", "/labels?count=1000&all=true")
+    stale_removed = 0
+    for lbl in labels:
+        lslug = lbl.get("Slug", "")
+        lid = lbl.get("ID")
+        if not lslug.startswith("unknown-") or lid is None:
+            continue
+        keep = new_clusters.get(lslug, set())
+        try:
+            cur_photos = api_json("GET", f"/photos?count=1000&q=label:{lslug}&merged=true")
+        except Exception:
+            continue
+        for p in cur_photos:
+            puid = p.get("UID")
+            if puid and puid not in keep:
+                try:
+                    api_json("DELETE", f"/photos/{puid}/label/{lid}")
+                    stale_removed += 1
+                except urllib.error.HTTPError as e:
+                    if e.code != 404:
+                        print(f"  WARN removing stale {lslug} on {puid}: {e}")
+    if stale_removed:
+        print(f"Removed {stale_removed} stale unknown-NN label assignments from prior runs.")
 
     print(f"Found {len(big)} recurring unknown people (>= {MIN_PHOTOS} photos):")
     clustered_uids = set()

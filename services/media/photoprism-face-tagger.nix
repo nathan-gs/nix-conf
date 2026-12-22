@@ -18,6 +18,24 @@ let
   workDir = "/var/lib/face-tagger";
   backupDir = "/media/documents/nathan/onedrive_nathan_personal/backup/face-tagger";
 
+  # Pinned InsightFace ONNX models (immutable, stored in /nix/store).
+  detModel = pkgs.fetchurl {
+    name = "det_10g.onnx";
+    url = "https://huggingface.co/public-data/insightface/resolve/main/models/buffalo_l/det_10g.onnx";
+    hash = "sha256-WDj3/gU2dbHHoItjPfSeevVJXO4Ek8fc9mlyALhbW5E=";
+  };
+
+  recModel = pkgs.fetchurl {
+    name = "glintr100.onnx";
+    url = "https://huggingface.co/MonsterMMORPG/tools/resolve/main/glintr100.onnx";
+    hash = "sha256-SrHWQ11jliim8+UAjdT5Ke30xBJLGnFp4QSPn+9TTN8=";
+  };
+
+  modelDir = pkgs.linkFarm "face-tagger-models" [
+    { name = "det_10g.onnx"; path = detModel; }
+    { name = "glintr100.onnx"; path = recModel; }
+  ];
+
   # Include only the Python source files (avoids pulling __pycache__ etc. into the store).
   scriptDir = lib.fileset.toSource {
     root = ../../ext/face-tagger;
@@ -45,22 +63,21 @@ let
   runScript = pkgs.writeShellScript "photoprism-face-tagger-run" ''
     set -euo pipefail
     export FT_WORK_DIR="${workDir}"
+    export FT_MODEL_DIR="${modelDir}"
     export FT_PHOTOS_TSV=""
     export FT_LIMIT="''${FT_LIMIT:-1000}"
     "${pythonEnv}/bin/python3" "${scriptDir}/tag_photos.py"
     "${pythonEnv}/bin/python3" "${scriptDir}/manage_unknowns.py" cluster
     "${pythonEnv}/bin/python3" "${scriptDir}/manage_unknowns.py" sync-priorities
 
-    # Safe online backup of refs.npz + manual_refs.npz + state.db (WAL-safe) to OneDrive backup folder.
+    # Safe online backup of refs.npz + refs_r100.npz + manual_refs.npz + state.db (WAL-safe) to OneDrive backup folder.
     mkdir -pm 0770 "${backupDir}"
-    if [ -f "${workDir}/refs.npz" ]; then
-      install -m 0644 "${workDir}/refs.npz" "${backupDir}/refs.npz.tmp"
-      mv -f "${backupDir}/refs.npz.tmp" "${backupDir}/refs.npz"
-    fi
-    if [ -f "${workDir}/manual_refs.npz" ]; then
-      install -m 0644 "${workDir}/manual_refs.npz" "${backupDir}/manual_refs.npz.tmp"
-      mv -f "${backupDir}/manual_refs.npz.tmp" "${backupDir}/manual_refs.npz"
-    fi
+    for f in refs.npz refs_r100.npz manual_refs.npz; do
+      if [ -f "${workDir}/$f" ]; then
+        install -m 0644 "${workDir}/$f" "${backupDir}/$f.tmp"
+        mv -f "${backupDir}/$f.tmp" "${backupDir}/$f"
+      fi
+    done
     if [ -f "${workDir}/state.db" ]; then
       "${pythonEnv}/bin/python3" -c '
 import os, sqlite3
