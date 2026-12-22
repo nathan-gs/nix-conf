@@ -33,6 +33,9 @@ let
     "person-jo"
     "person-katrien"
     "person-kate"
+    "person-anja"
+    "person-syrah"
+    "person-viola"
   ];
 
   sqlIn = names: lib.concatMapStringsSep ", " (n: "'${n}'") names;
