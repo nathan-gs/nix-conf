@@ -337,6 +337,8 @@ EXTENDED_FAMILY = {
     "person-arne", "person-florian", "person-juliaan", "person-jo",
     "person-katrien", "person-kate", "person-anja", "person-syrah", "person-viola",
 }
+# Work contacts / colleagues (low label priority, grouped as "collaborators" in photo titles).
+WORK_PEOPLE = set()
 
 
 def cmd_sync_priorities():
@@ -351,6 +353,8 @@ def cmd_sync_priorities():
             want = 100
         elif slug in EXTENDED_FAMILY:
             want = 50
+        elif slug in WORK_PEOPLE:
+            want = 3
         elif slug.startswith("person-"):
             want = 10
         elif slug == "has-face":

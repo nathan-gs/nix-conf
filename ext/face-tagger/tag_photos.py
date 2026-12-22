@@ -92,6 +92,8 @@ EXTENDED_FAMILY = {
     "Annita", "Wim", "Fernanda", "Amélie", "Arne", "Florian",
     "Juliaan", "Jo", "Katrien", "Kate", "Anja", "Syrah", "Viola",
 }
+# Work contacts / colleagues (grouped as "collaborators" in photo titles).
+WORK_PEOPLE: set[str] = set()
 
 
 def format_people_names(names: list[str]) -> str:
@@ -108,28 +110,35 @@ def format_people_names(names: list[str]) -> str:
             return f"{items[0]} & {items[1]}"
         return ", ".join(items[:-1]) + f" & {items[-1]}"
 
+    def group_word(people: list[str]) -> str:
+        if all(n in EXTENDED_FAMILY for n in people):
+            return "family"
+        if all(n in WORK_PEOPLE for n in people):
+            return "collaborators"
+        return "friends"
+
     # Full core family present -> collapse to "Family"
     if CORE_FAMILY.issubset(name_set):
         if not others:
             return "Family"
         if len(others) <= 2:
             return join_list(["Family"] + others)
-        if all(n in EXTENDED_FAMILY for n in others):
-            return "Family & relatives"
-        return "Family & friends"
+        gw = group_word(others)
+        return "Family & relatives" if gw == "family" else f"Family & {gw}"
 
     # Up to 3 people: list every name explicitly
     if len(names) <= 3:
         return join_list(names)
 
     # Larger groups (> 3 people): keep core family named, summarize the rest
+    gw = group_word(others)
     if core_present:
-        if all(n in EXTENDED_FAMILY for n in others):
-            return f"{join_list(core_present)} & family"
-        return f"{join_list(core_present)} & friends"
+        return f"{join_list(core_present)} & {gw}"
 
-    if all(n in EXTENDED_FAMILY for n in others):
+    if gw == "family":
         return "Extended family"
+    if gw == "collaborators":
+        return "Collaborators"
     return "Group"
 
 
