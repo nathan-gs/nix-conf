@@ -6,6 +6,7 @@ import re
 import sqlite3
 import sys
 import unicodedata
+import urllib.error
 import urllib.request
 
 import numpy as np
@@ -147,6 +148,9 @@ def cmd_cluster():
                     try:
                         api_json("DELETE", f"/photos/{puid}/label/{has_unknown_id}")
                         cleared += 1
+                    except urllib.error.HTTPError as e:
+                        if e.code != 404:
+                            print(f"  WARN removing has-unknown on {puid}: {e}")
                     except Exception as e:
                         print(f"  WARN removing has-unknown on {puid}: {e}")
             print(
@@ -244,6 +248,9 @@ def cmd_rename(cluster_slug: str, person_name: str):
                 try:
                     api_json("DELETE", f"/photos/{puid}/label/{has_unknown_id}")
                     cleared_hu += 1
+                except urllib.error.HTTPError as e:
+                    if e.code != 404:
+                        print(f"  WARN removing has-unknown on {puid}: {e}")
                 except Exception as e:
                     print(f"  WARN removing has-unknown on {puid}: {e}")
 
