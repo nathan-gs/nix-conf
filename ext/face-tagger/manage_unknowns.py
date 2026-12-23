@@ -264,13 +264,90 @@ def cmd_cluster():
     print("  photoprism-face-rename unknown-01 \"Full Name\"")
 
 
-def cmd_rename(cluster_slug: str, person_name: str):
-    cluster_slug = cluster_slug.strip().lower()
-    person_name = person_name.strip()
-    if not cluster_slug or not person_name:
-        print("Usage: photoprism-face-rename <unknown-XX> <Name>")
+def cmd_rename_person(old_name: str, new_name: str):
+    """Rename an existing enrolled person in refs_r100.npz and migrate their PhotoPrism label."""
+    old_clean = old_name.strip()
+    if old_clean.lower().startswith("person-"):
+        old_clean = old_clean[len("person-"):]
+    old_slug = slugify(old_clean)
+    new_slug = slugify(new_name)
+    old_label = f"person-{old_slug}"
+    new_label = f"person-{new_slug}"
+
+    refs = np.load(REFS_NPZ, allow_pickle=False)
+    ref_names = [str(n) for n in refs["names"].tolist()]
+    matched_idx = [i for i, n in enumerate(ref_names) if slugify(n) == old_slug]
+    if not matched_idx:
+        print(f"Person '{old_name}' (slug '{old_slug}') not found in {REFS_NPZ}.")
         sys.exit(1)
 
+    old_display = sorted({ref_names[i] for i in matched_idx})
+    for i in matched_idx:
+        ref_names[i] = new_name
+    tmp_npz = f"{REFS_NPZ}.tmp.npz"
+    np.savez(
+        tmp_npz,
+        embs=refs["embs"].astype(np.float32),
+        names=np.array(ref_names),
+        years=refs["years"],
+    )
+    os.replace(tmp_npz, REFS_NPZ)
+    print(f"Renamed {len(matched_idx)} refs {old_display} -> '{new_name}' in {REFS_NPZ}")
+
+    if old_label == new_label:
+        print(f"Label slug unchanged ({old_label}); no PhotoPrism migration needed.")
+        return
+
+    labels = api_json("GET", "/labels?count=1000&all=true")
+    old_label_id = next((l.get("ID") for l in labels if l.get("Slug") == old_label), None)
+    if old_label_id is None:
+        print(f"Label '{old_label}' not found in PhotoPrism; skipped photo migration.")
+        return
+
+    photos = []
+    seen = set()
+    offset = 0
+    while True:
+        batch = api_json("GET", f"/photos?count=1000&offset={offset}&q=label:{old_label}&merged=true")
+        if not batch:
+            break
+        for p in batch:
+            uid = p.get("UID")
+            if uid and uid not in seen:
+                seen.add(uid)
+                photos.append(uid)
+        offset += len(batch)
+
+    migrated = 0
+    errors = 0
+    for uid in photos:
+        try:
+            api_json("POST", f"/photos/{uid}/label", {"Name": new_label, "Uncertainty": 10})
+            try:
+                api_json("DELETE", f"/photos/{uid}/label/{old_label_id}")
+            except urllib.error.HTTPError as e:
+                if e.code != 404:
+                    raise
+            migrated += 1
+        except Exception as e:
+            print(f"  WARN migrating {uid}: {e}")
+            errors += 1
+
+    print(f"Migrated {old_label} -> {new_label} on {migrated} photos (errors={errors}).")
+
+
+def cmd_rename(cluster_slug: str, person_name: str):
+    cluster_slug = cluster_slug.strip()
+    person_name = person_name.strip()
+    if not cluster_slug or not person_name:
+        print("Usage: photoprism-face-rename <unknown-XX | Existing Name> <New Name>")
+        sys.exit(1)
+
+    if not cluster_slug.lower().startswith("unknown-"):
+        cmd_rename_person(cluster_slug, person_name)
+        return
+
+    cluster_slug = cluster_slug.lower()
     target_label = f"person-{slugify(person_name)}"
     conn = sqlite3.connect(STATE_DB, timeout=60)
     conn.execute("PRAGMA busy_timeout=60000;")
