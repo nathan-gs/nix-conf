@@ -290,13 +290,27 @@ def cmd_rename(cluster_slug: str, person_name: str):
     # Fetch embeddings to enroll into refs.npz (up to 15 clean diverse faces)
     placeholders = ",".join("?" for _ in face_ids)
     emb_rows = conn.execute(
-        f"SELECT embedding FROM unknown_faces WHERE id IN ({placeholders}) ORDER BY det_score DESC, box_px DESC LIMIT 15",
+        f"SELECT photo_uid, embedding FROM unknown_faces WHERE id IN ({placeholders}) ORDER BY det_score DESC, box_px DESC LIMIT 15",
         face_ids,
     ).fetchall()
-    new_embs = np.stack([np.frombuffer(r[0], dtype=np.float16).astype(np.float32) for r in emb_rows], axis=0)
+    new_embs = np.stack([np.frombuffer(r[1], dtype=np.float16).astype(np.float32) for r in emb_rows], axis=0)
     new_embs /= (np.linalg.norm(new_embs, axis=1, keepdims=True) + 1e-12)
     new_names = np.array([person_name] * len(new_embs))
-    new_years = np.array(["unknown"] * len(new_embs))
+    uid_year_cache: dict[str, str] = {}
+    resolved_years: list[str] = []
+    for puid, _ in emb_rows:
+        if puid not in uid_year_cache:
+            yr_str = "unknown"
+            try:
+                detail = api_json("GET", f"/photos/{puid}")
+                yr = int((detail or {}).get("Year") or 0)
+                if yr > 1900:
+                    yr_str = str(yr)
+            except Exception:
+                pass
+            uid_year_cache[puid] = yr_str
+        resolved_years.append(uid_year_cache[puid])
+    new_years = np.array(resolved_years)
 
     # Check which photos still have other unknown faces BEFORE mutating SQLite
     # and commit the DB changes before touching refs.npz so a lock error can never
