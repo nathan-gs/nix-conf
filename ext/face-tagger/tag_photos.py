@@ -369,13 +369,15 @@ def main():
                 iyr, imo = 0, 1
             for box, sc, emb in results:
                 bw = int(min(box[2] - box[0], box[3] - box[1]))
-                person, _ = match_embedding(
+                if bw < UNKNOWN_MIN_PX:
+                    continue
+                person, sim = match_embedding(
                     emb, ref_embs, ref_names, face_px=bw, photo_year=iyr, ref_years=ref_years, photo_month=imo
                 )
-                if person:
+                if person and (sc >= UNKNOWN_MIN_DET or sim >= STRONG_THR):
                     labels.add(slug_map[person])
                     person_hits[person] = person_hits.get(person, 0) + 1
-                else:
+                elif not person:
                     if sc >= UNKNOWN_MIN_DET and bw >= UNKNOWN_MIN_PX:
                         if ignored_embs is not None and float(np.max(ignored_embs @ emb)) >= IGNORE_THR:
                             continue
