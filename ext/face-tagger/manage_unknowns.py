@@ -343,8 +343,18 @@ def cmd_rename(cluster_slug: str, person_name: str):
     conn.commit()
     conn.close()
 
-    # Enroll into refs.npz only after the SQLite transaction succeeded
+    # Enroll into refs.npz only after the SQLite transaction succeeded.
+    # Canonicalize person_name to any existing name with the same normalized slug
+    # so e.g. "Nikolai" merges into "Nikolaï" instead of splitting into two keys.
     refs = np.load(REFS_NPZ, allow_pickle=False)
+    target_slug = slugify(person_name)
+    for existing_name in set(refs["names"].tolist()):
+        if slugify(str(existing_name)) == target_slug:
+            if str(existing_name) != person_name:
+                print(f"Canonicalized '{person_name}' -> existing name '{existing_name}'")
+                person_name = str(existing_name)
+                new_names = np.array([person_name] * len(new_embs))
+            break
     merged_embs = np.concatenate([refs["embs"].astype(np.float32), new_embs], axis=0)
     merged_names = np.concatenate([refs["names"], new_names], axis=0)
     merged_years = np.concatenate([refs["years"], new_years], axis=0)
