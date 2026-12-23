@@ -491,7 +491,7 @@ def cmd_ignore(cluster_slug: str):
     conn.execute("DELETE FROM unknown_clusters WHERE cluster_slug = ?", (cluster_slug,))
 
     # Also sweep any other remaining unknown_faces matching this ignored cluster.
-    ignore_thr = float(os.environ.get("FT_IGNORE_THR", "0.58"))
+    ignore_thr = float(os.environ.get("FT_IGNORE_THR", "0.65"))
     rem_rows = conn.execute("SELECT id, photo_uid, embedding FROM unknown_faces").fetchall()
     sweep_face_ids = []
     sweep_photo_uids = set()
