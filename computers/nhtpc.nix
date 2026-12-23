@@ -39,6 +39,7 @@
     ../services/ops/mariadb.nix
     ../services/ops/media-rsync.nix
     ../services/ops/onedrive.nix
+    ../services/ops/t3code.nix
     ../services/ops/vscode-server.nix
 
     # Media & web apps
