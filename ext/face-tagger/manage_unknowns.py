@@ -457,10 +457,11 @@ def cmd_sync_priorities():
     print(f"Synced label priorities ({updated} updated).")
 
 
-def cmd_ignore(cluster_slug: str):
+def cmd_ignore(cluster_slug: str, note: str = ""):
     cluster_slug = cluster_slug.strip().lower()
+    note = note.strip()
     if not cluster_slug:
-        print("Usage: photoprism-face-ignore <unknown-XX>")
+        print("Usage: photoprism-face-ignore <unknown-XX> [note]")
         sys.exit(1)
 
     conn = sqlite3.connect(STATE_DB, timeout=60)
@@ -528,14 +529,22 @@ def cmd_ignore(cluster_slug: str):
     conn.commit()
     conn.close()
 
-    # Persist ignored embeddings so future tagging runs skip them automatically.
+    # Persist ignored embeddings (+ optional note) so future tagging runs skip them automatically.
+    new_notes = np.array([note] * len(new_embs), dtype=str)
     if os.path.isfile(IGNORED_NPZ):
         old_ign = np.load(IGNORED_NPZ, allow_pickle=False)
-        merged_embs = np.concatenate([old_ign["embs"].astype(np.float32), new_embs], axis=0)
+        old_embs = old_ign["embs"].astype(np.float32)
+        if "notes" in old_ign:
+            old_notes = old_ign["notes"].astype(str)
+        else:
+            old_notes = np.array([""] * len(old_embs), dtype=str)
+        merged_embs = np.concatenate([old_embs, new_embs], axis=0)
+        merged_notes = np.concatenate([old_notes, new_notes], axis=0)
     else:
         merged_embs = new_embs
+        merged_notes = new_notes
     tmp_npz = f"{IGNORED_NPZ}.tmp.npz"
-    np.savez(tmp_npz, embs=merged_embs)
+    np.savez(tmp_npz, embs=merged_embs, notes=merged_notes)
     os.replace(tmp_npz, IGNORED_NPZ)
 
     labels = api_json("GET", "/labels?count=1000&all=true")
@@ -557,9 +566,10 @@ def cmd_ignore(cluster_slug: str):
                 if e.code != 404:
                     print(f"  WARN removing has-unknown on {puid}: {e}")
 
+    note_suffix = f" ({note})" if note else ""
     extra_photos = len(sweep_photo_uids - set(photo_uids))
     print(
-        f"Ignored {cluster_slug}: saved {len(new_embs)} embeddings to {IGNORED_NPZ} "
+        f"Ignored {cluster_slug}{note_suffix}: saved {len(new_embs)} embeddings to {IGNORED_NPZ} "
         f"(total={len(merged_embs)}), removed {len(face_ids)} cluster faces + {len(sweep_face_ids)} matching faces "
         f"({extra_photos} extra photos; cleared has-unknown on {cleared_hu})."
     )
@@ -567,7 +577,7 @@ def cmd_ignore(cluster_slug: str):
 
 def main():
     if len(sys.argv) < 2:
-        print("Usage: manage_unknowns.py <cluster | rename <unknown-XX> <Name> | ignore <unknown-XX> | sync-priorities>")
+        print("Usage: manage_unknowns.py <cluster | rename <unknown-XX> <Name> | ignore <unknown-XX> [note] | sync-priorities>")
         sys.exit(1)
     cmd = sys.argv[1]
     if cmd == "cluster":
@@ -579,9 +589,9 @@ def main():
         cmd_rename(sys.argv[2], " ".join(sys.argv[3:]))
     elif cmd == "ignore":
         if len(sys.argv) < 3:
-            print("Usage: photoprism-face-ignore <unknown-XX>")
+            print("Usage: photoprism-face-ignore <unknown-XX> [note]")
             sys.exit(1)
-        cmd_ignore(sys.argv[2])
+        cmd_ignore(sys.argv[2], " ".join(sys.argv[3:]))
     elif cmd == "sync-priorities":
         cmd_sync_priorities()
     else:
