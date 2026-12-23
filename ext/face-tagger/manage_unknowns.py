@@ -18,6 +18,7 @@ API = os.environ.get("FT_API", "http://127.0.0.1:2342/api/v1")
 
 CLUSTER_THR = float(os.environ.get("FT_CLUSTER_THR", "0.58"))
 MIN_PHOTOS = int(os.environ.get("FT_MIN_PHOTOS", "5"))
+YEAR_WINDOW = int(os.environ.get("FT_CLUSTER_YEAR_WINDOW", "1"))
 
 
 def slugify(name: str) -> str:
@@ -53,6 +54,27 @@ def init_cluster_tables(conn):
     conn.commit()
 
 
+def fetch_photo_years(target_uids: set[str]) -> dict[str, int]:
+    """Fetch capture year per photo_uid from PhotoPrism API for year-windowed clustering."""
+    years: dict[str, int] = {}
+    offset = 0
+    page_size = 1000
+    while len(years) < len(target_uids):
+        batch = api_json("GET", f"/photos?count={page_size}&offset={offset}&merged=true&type=image&order=newest")
+        if not batch:
+            break
+        for p in batch:
+            uid = p.get("UID")
+            if uid in target_uids and uid not in years:
+                try:
+                    yr = int(p.get("Year") or 0)
+                except (TypeError, ValueError):
+                    yr = 0
+                years[uid] = yr if yr > 1900 else 0
+        offset += page_size
+    return years
+
+
 def cmd_cluster():
     if not os.path.isfile(STATE_DB):
         print(f"No state.db found at {STATE_DB}")
@@ -72,23 +94,49 @@ def cmd_cluster():
     embs = np.stack([np.frombuffer(r[2], dtype=np.float16).astype(np.float32) for r in rows], axis=0)
     embs /= (np.linalg.norm(embs, axis=1, keepdims=True) + 1e-12)
 
-    print(f"Clustering {len(rows)} unknown face embeddings (thr={CLUSTER_THR}, min_photos={MIN_PHOTOS})...")
+    uid_years = fetch_photo_years(set(uids)) if YEAR_WINDOW >= 0 else {}
+    face_years = [uid_years.get(u, 0) for u in uids]
+    seed_thr = max(0.0, CLUSTER_THR - 0.03)
 
-    # Greedy centroid clustering (fast, deterministic, low memory)
+    print(
+        f"Clustering {len(rows)} unknown face embeddings "
+        f"(thr={CLUSTER_THR}, seed_thr={seed_thr:.2f}, year_window=±{YEAR_WINDOW}y, min_photos={MIN_PHOTOS})..."
+    )
+
+    # Greedy centroid clustering with fixed seed anchor + fixed capture-year window.
+    # Prevents centroid drift from bridging lookalike siblings or multi-year age gaps.
     centroids = []
+    seeds = []
+    seed_years = []
     members = []
     for i in range(len(rows)):
         e = embs[i]
+        fy = face_years[i]
         if centroids:
             sims = np.stack(centroids) @ e
-            best = int(np.argmax(sims))
-            if float(sims[best]) >= CLUSTER_THR:
+            seed_sims = np.stack(seeds) @ e
+            best = -1
+            best_sim = -1.0
+            for j in np.argsort(sims)[::-1]:
+                sc = float(sims[j])
+                if sc < CLUSTER_THR:
+                    break
+                if float(seed_sims[j]) < seed_thr:
+                    continue
+                sy = seed_years[j]
+                if YEAR_WINDOW >= 0 and fy > 0 and sy > 0 and abs(fy - sy) > YEAR_WINDOW:
+                    continue
+                best = int(j)
+                best_sim = sc
+                break
+            if best >= 0:
                 members[best].append(i)
-                # Update running normalized centroid
                 c = centroids[best] * (len(members[best]) - 1) + e
                 centroids[best] = c / (np.linalg.norm(c) + 1e-12)
                 continue
         centroids.append(e.copy())
+        seeds.append(e.copy())
+        seed_years.append(fy)
         members.append([i])
 
     # Keep only clusters spanning >= MIN_PHOTOS unique photos, sorted largest first
