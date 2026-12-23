@@ -189,6 +189,26 @@ def cmd_cluster():
                 f"({len(still_unclustered)} kept due to other unknown faces)."
             )
 
+    # Refresh label preview thumbnails so renumbered unknown-NN labels don't keep stale covers.
+    labels_now = api_json("GET", "/labels?count=1000&all=true")
+    thumbs_updated = 0
+    for lbl in labels_now:
+        lslug = lbl.get("Slug", "")
+        luid = lbl.get("UID")
+        if not lslug.startswith("unknown-") or not luid or lslug not in new_clusters:
+            continue
+        try:
+            cur_p = api_json("GET", f"/photos?count=1&q=label:{lslug}&merged=true")
+            if cur_p:
+                phash = cur_p[0].get("Hash", "")
+                if phash and lbl.get("Thumb") != phash:
+                    api_json("PUT", f"/labels/{luid}", {"Thumb": phash})
+                    thumbs_updated += 1
+        except Exception:
+            pass
+    if thumbs_updated:
+        print(f"Refreshed preview thumbnails on {thumbs_updated} unknown-NN labels.")
+
     conn.commit()
     conn.close()
     print("\nBrowse those labels in PhotoPrism, then run:")
