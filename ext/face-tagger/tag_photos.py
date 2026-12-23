@@ -22,6 +22,8 @@ THUMB_ROOT = os.environ.get("FT_THUMB_ROOT", "/var/lib/photoprism/cache/thumbnai
 DET_MODEL = f"{MODEL_DIR}/det_10g.onnx"
 REC_MODEL = f"{MODEL_DIR}/glintr100.onnx"
 REFS_NPZ = os.environ.get("FT_REFS_NPZ", f"{WORK_DIR}/refs_r100.npz")
+IGNORED_NPZ = os.environ.get("FT_IGNORED_NPZ", f"{WORK_DIR}/ignored.npz")
+IGNORE_THR = float(os.environ.get("FT_IGNORE_THR", "0.58"))
 STATE_DB = f"{WORK_DIR}/state.db"
 PHOTOS_TSV = os.environ.get("FT_PHOTOS_TSV", f"{WORK_DIR}/all_photos.tsv")
 API = os.environ.get("FT_API", "http://127.0.0.1:2342/api/v1")
@@ -285,6 +287,12 @@ def main():
     slug_map = {str(n): slugify_person(str(n)) for n in set(ref_names.tolist())}
     slug_to_name = {v: k for k, v in slug_map.items()}
     log(f"Loaded {len(ref_embs)} reference embeddings for {len(slug_map)} people")
+    ignored_embs = None
+    if os.path.isfile(IGNORED_NPZ):
+        ign = np.load(IGNORED_NPZ, allow_pickle=False)
+        if "embs" in ign and len(ign["embs"]) > 0:
+            ignored_embs = ign["embs"].astype(np.float32)
+            log(f"Loaded {len(ignored_embs)} ignored embeddings from {IGNORED_NPZ}")
 
     conn = init_db()
     done = {r[0] for r in conn.execute("SELECT photo_uid FROM processed")}
@@ -357,6 +365,8 @@ def main():
                     person_hits[person] = person_hits.get(person, 0) + 1
                 else:
                     if sc >= UNKNOWN_MIN_DET and bw >= UNKNOWN_MIN_PX:
+                        if ignored_embs is not None and float(np.max(ignored_embs @ emb)) >= IGNORE_THR:
+                            continue
                         n_unknown += 1
                         has_unknown = True
                         if not dry_run:

@@ -60,6 +60,12 @@ let
     "${pythonEnv}/bin/python3" "${scriptDir}/manage_unknowns.py" sync-priorities
   '';
 
+  ignoreCmd = pkgs.writeShellScriptBin "photoprism-face-ignore" ''
+    set -euo pipefail
+    export FT_WORK_DIR="${workDir}"
+    "${pythonEnv}/bin/python3" "${scriptDir}/manage_unknowns.py" ignore "$@"
+  '';
+
   runScript = pkgs.writeShellScript "photoprism-face-tagger-run" ''
     set -euo pipefail
     export FT_WORK_DIR="${workDir}"
@@ -72,7 +78,7 @@ let
 
     # Safe online backup of refs.npz + refs_r100.npz + manual_refs.npz + state.db (WAL-safe) to OneDrive backup folder.
     mkdir -pm 0770 "${backupDir}"
-    for f in refs.npz refs_r100.npz manual_refs.npz people.json; do
+    for f in refs.npz refs_r100.npz manual_refs.npz ignored.npz people.json; do
       if [ -f "${workDir}/$f" ]; then
         install -m 0644 "${workDir}/$f" "${backupDir}/$f.tmp"
         mv -f "${backupDir}/$f.tmp" "${backupDir}/$f"
@@ -95,6 +101,7 @@ in
   environment.systemPackages = [
     clusterCmd
     renameCmd
+    ignoreCmd
   ];
 
   systemd.tmpfiles.rules = [

@@ -13,6 +13,7 @@ import numpy as np
 
 WORK_DIR = os.environ.get("FT_WORK_DIR", "/var/lib/face-tagger")
 REFS_NPZ = os.environ.get("FT_REFS_NPZ", f"{WORK_DIR}/refs_r100.npz")
+IGNORED_NPZ = os.environ.get("FT_IGNORED_NPZ", f"{WORK_DIR}/ignored.npz")
 STATE_DB = f"{WORK_DIR}/state.db"
 API = os.environ.get("FT_API", "http://127.0.0.1:2342/api/v1")
 
@@ -456,9 +457,117 @@ def cmd_sync_priorities():
     print(f"Synced label priorities ({updated} updated).")
 
 
+def cmd_ignore(cluster_slug: str):
+    cluster_slug = cluster_slug.strip().lower()
+    if not cluster_slug:
+        print("Usage: photoprism-face-ignore <unknown-XX>")
+        sys.exit(1)
+
+    conn = sqlite3.connect(STATE_DB, timeout=60)
+    conn.execute("PRAGMA busy_timeout=60000;")
+    init_cluster_tables(conn)
+
+    mem_rows = conn.execute(
+        "SELECT face_id, photo_uid FROM unknown_cluster_members WHERE cluster_slug = ?",
+        (cluster_slug,),
+    ).fetchall()
+    if not mem_rows:
+        print(f"Cluster '{cluster_slug}' not found in {STATE_DB}. Run photoprism-face-cluster first.")
+        conn.close()
+        sys.exit(1)
+
+    face_ids = [r[0] for r in mem_rows]
+    photo_uids = sorted({r[1] for r in mem_rows})
+    placeholders = ",".join("?" for _ in face_ids)
+    emb_rows = conn.execute(
+        f"SELECT embedding FROM unknown_faces WHERE id IN ({placeholders}) ORDER BY det_score DESC, box_px DESC LIMIT 15",
+        face_ids,
+    ).fetchall()
+    new_embs = np.stack([np.frombuffer(r[0], dtype=np.float16).astype(np.float32) for r in emb_rows], axis=0)
+    new_embs /= (np.linalg.norm(new_embs, axis=1, keepdims=True) + 1e-12)
+
+    conn.execute(f"DELETE FROM unknown_faces WHERE id IN ({placeholders})", face_ids)
+    conn.execute("DELETE FROM unknown_cluster_members WHERE cluster_slug = ?", (cluster_slug,))
+    conn.execute("DELETE FROM unknown_clusters WHERE cluster_slug = ?", (cluster_slug,))
+
+    # Also sweep any other remaining unknown_faces matching this ignored cluster.
+    ignore_thr = float(os.environ.get("FT_IGNORE_THR", "0.58"))
+    rem_rows = conn.execute("SELECT id, photo_uid, embedding FROM unknown_faces").fetchall()
+    sweep_face_ids = []
+    sweep_photo_uids = set()
+    if rem_rows and ignore_thr > 0:
+        rem_embs = np.stack(
+            [np.frombuffer(r[2], dtype=np.float16).astype(np.float32) for r in rem_rows],
+            axis=0,
+        )
+        rem_embs /= (np.linalg.norm(rem_embs, axis=1, keepdims=True) + 1e-12)
+        best_sims = np.max(rem_embs @ new_embs.T, axis=1)
+        for idx in np.where(best_sims >= ignore_thr)[0]:
+            sweep_face_ids.append(rem_rows[int(idx)][0])
+            sweep_photo_uids.add(rem_rows[int(idx)][1])
+        if sweep_face_ids:
+            for k in range(0, len(sweep_face_ids), 500):
+                ch = sweep_face_ids[k:k + 500]
+                rph = ",".join("?" for _ in ch)
+                conn.execute(f"DELETE FROM unknown_faces WHERE id IN ({rph})", ch)
+                conn.execute(f"DELETE FROM unknown_cluster_members WHERE face_id IN ({rph})", ch)
+
+    all_photo_uids = sorted(set(photo_uids) | sweep_photo_uids)
+    still_unknown = set()
+    if all_photo_uids:
+        for k in range(0, len(all_photo_uids), 500):
+            ch = all_photo_uids[k:k + 500]
+            p_ph = ",".join("?" for _ in ch)
+            still_unknown.update(
+                r[0]
+                for r in conn.execute(
+                    f"SELECT DISTINCT photo_uid FROM unknown_faces WHERE photo_uid IN ({p_ph})",
+                    ch,
+                ).fetchall()
+            )
+    conn.commit()
+    conn.close()
+
+    # Persist ignored embeddings so future tagging runs skip them automatically.
+    if os.path.isfile(IGNORED_NPZ):
+        old_ign = np.load(IGNORED_NPZ, allow_pickle=False)
+        merged_embs = np.concatenate([old_ign["embs"].astype(np.float32), new_embs], axis=0)
+    else:
+        merged_embs = new_embs
+    tmp_npz = f"{IGNORED_NPZ}.tmp.npz"
+    np.savez(tmp_npz, embs=merged_embs)
+    os.replace(tmp_npz, IGNORED_NPZ)
+
+    labels = api_json("GET", "/labels?count=1000&all=true")
+    old_label_id = next((l.get("ID") for l in labels if l.get("Slug") == cluster_slug), None)
+    has_unknown_id = next((l.get("ID") for l in labels if l.get("Slug") == "has-unknown"), None)
+    cleared_hu = 0
+    for puid in all_photo_uids:
+        if old_label_id is not None and puid in photo_uids:
+            try:
+                api_json("DELETE", f"/photos/{puid}/label/{old_label_id}")
+            except urllib.error.HTTPError as e:
+                if e.code != 404:
+                    print(f"  WARN removing {cluster_slug} on {puid}: {e}")
+        if has_unknown_id is not None and puid not in still_unknown:
+            try:
+                api_json("DELETE", f"/photos/{puid}/label/{has_unknown_id}")
+                cleared_hu += 1
+            except urllib.error.HTTPError as e:
+                if e.code != 404:
+                    print(f"  WARN removing has-unknown on {puid}: {e}")
+
+    extra_photos = len(sweep_photo_uids - set(photo_uids))
+    print(
+        f"Ignored {cluster_slug}: saved {len(new_embs)} embeddings to {IGNORED_NPZ} "
+        f"(total={len(merged_embs)}), removed {len(face_ids)} cluster faces + {len(sweep_face_ids)} matching faces "
+        f"({extra_photos} extra photos; cleared has-unknown on {cleared_hu})."
+    )
+
+
 def main():
     if len(sys.argv) < 2:
-        print("Usage: manage_unknowns.py <cluster | rename <unknown-XX> <Name> | sync-priorities>")
+        print("Usage: manage_unknowns.py <cluster | rename <unknown-XX> <Name> | ignore <unknown-XX> | sync-priorities>")
         sys.exit(1)
     cmd = sys.argv[1]
     if cmd == "cluster":
@@ -468,6 +577,11 @@ def main():
             print("Usage: photoprism-face-rename <unknown-XX> <Name>")
             sys.exit(1)
         cmd_rename(sys.argv[2], " ".join(sys.argv[3:]))
+    elif cmd == "ignore":
+        if len(sys.argv) < 3:
+            print("Usage: photoprism-face-ignore <unknown-XX>")
+            sys.exit(1)
+        cmd_ignore(sys.argv[2])
     elif cmd == "sync-priorities":
         cmd_sync_priorities()
     else:
