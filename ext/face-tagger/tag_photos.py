@@ -258,9 +258,6 @@ def match_embedding(
         return best_person, best_sim
     if best_sim >= MATCH_THR and margin >= MARGIN_THR:
         return best_person, best_sim
-    # Only allow the lower 0.40 threshold for small/distant faces (< 60px).
-    if face_px < 60 and best_sim >= 0.40 and margin >= 0.07:
-        return best_person, best_sim
     # Allow 0.40+ when all top-5 nearest reference embeddings agree unanimously.
     if top5_unanimous and best_sim >= 0.40:
         return best_person, best_sim
