@@ -277,7 +277,9 @@ in
               {% elif is_solar_left %}
                 {{ overdischargesoc_solar_left }}
               {% else %}
-                {% if battery < 12 %}
+                {# Keep the ceiling at 15% while grid-charging so crossing 12% does not bump
+                   overdischarge_soc to 20% and pull extra grid power. #}
+                {% if battery < 12 or (battery < 20 and is_state('binary_sensor.solar_battery_is_grid_charging', 'on')) %}
                   {{ overdischargesoc_charge_to }}
                 {% else %}
                   {{ overdischargesoc_default }}
@@ -371,17 +373,20 @@ in
     "automation manual" = [
       
       (ha.automation "solar/battery/charge" {
-        triggers = [(ha.trigger.at "05:00:00")];
+        # Charge at 03:00 (well inside off-peak, before 07:00 peak tariffs) and cap at 15%.
+        # Write overdischarge_soc before force_charge_soc to respect Solis force < overdischarge.
+        triggers = [(ha.trigger.at "03:00:00")];
         conditions = [
           (ha.condition.on "input_boolean.solar_battery_charge_offpeak")
           (ha.condition.off "binary_sensor.electricity_high_usage")
+          (ha.condition.below "sensor.system_house_pv_battery_soc" 15)
         ];
         actions = [
           (ha.action.set_value "number.system_house_pv_force_charge_power_limitation" 1200)
           (ha.action.delay "00:00:30")
-          (ha.action.set_value "number.system_house_pv_force_charge_soc" ''{{ states('number.system_house_pv_overdischarge_soc') | float(10) - 1 }}'')
+          (ha.action.set_value "number.system_house_pv_overdischarge_soc" "15")
           (ha.action.delay "00:00:30")
-          (ha.action.set_value "number.system_house_pv_overdischarge_soc" "20")
+          (ha.action.set_value "number.system_house_pv_force_charge_soc" "14")
         ];
         mode = "queued";
       })
@@ -390,7 +395,9 @@ in
           (ha.trigger.at "07:00:00")
         ];
         actions = [
-          (ha.action.set_value "number.system_house_pv_force_charge_power_limitation" 300)     
+          (ha.action.set_value "number.system_house_pv_force_charge_power_limitation" 300)
+          (ha.action.delay "00:00:30")
+          (ha.action.set_value "number.system_house_pv_force_charge_soc" ''{{ states('sensor.solar_battery_forcechargesoc_target') | int(8) }}'')
           (ha.action.delay "00:00:30")
           (ha.action.set_value "number.system_house_pv_overdischarge_soc" ''{{ states('sensor.solar_battery_overdischargesoc_target') | int(20) }}'')
         ];
@@ -409,7 +416,9 @@ in
       # Target is a constant 8%, so a state trigger never rewrites a register that
       # read back as 7 (stuck there since the target moved 7 -> 8 on 2026-10-11).
       # Startup and an hourly pass write it when it differs. Skipped while
-      # charge_offpeak is on: that 05:00 path raises force-charge on purpose.
+      # charge_offpeak is on during off-peak hours: that 03:00 path raises
+      # force-charge on purpose. During peak hours it still resets to 8% as a
+      # backstop in case the 07:00 max_charge write was missed.
       (ha.automation "solar/battery/forcechargesoc.control" {
         triggers = [
           (ha.trigger.state_for "sensor.solar_battery_forcechargesoc_target" "00:00:15")
@@ -420,7 +429,10 @@ in
           (ha.trigger.time_pattern_minutes "0")
         ];
         conditions = [
-          (ha.condition.off "input_boolean.solar_battery_charge_offpeak")
+          (ha.condition.template ''
+            {{ is_state('input_boolean.solar_battery_charge_offpeak', 'off')
+               or is_state('binary_sensor.electricity_is_offpeak', 'off') }}
+          '')
           (ha.condition.template ''
             {{ states('number.system_house_pv_force_charge_soc') | int(0)
                != states('sensor.solar_battery_forcechargesoc_target') | int(8) }}
