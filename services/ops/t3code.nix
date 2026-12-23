@@ -42,10 +42,13 @@ in
     };
   };
 
-  # Single-label *.wg.nathan.gs names match the internal-wildcard ACME cert
-  # and already resolve to nhtpc via blocky's wg.nathan.gs wildcard record.
+  # Single-label *.l.nathan.gs and *.wg.nathan.gs names match the
+  # internal-wildcard ACME cert. The .wg names resolve via blocky's
+  # wg.nathan.gs wildcard record; the .l names are explicit aliases on
+  # nhtpc in modules/home-network.nix.
   services.nginx.virtualHosts = {
     "t3-nhtpc.wg.nathan.gs" = {
+      serverAliases = [ "t3-nhtpc.l.nathan.gs" ];
       forceSSL = true;
       useACMEHost = "internal-wildcard";
       extraConfig = config.homeNetwork.nginxLanOnly;
@@ -56,6 +59,7 @@ in
     };
 
     "t3-ndesk.wg.nathan.gs" = {
+      serverAliases = [ "t3-ndesk.l.nathan.gs" ];
       forceSSL = true;
       useACMEHost = "internal-wildcard";
       extraConfig = config.homeNetwork.nginxLanOnly;
