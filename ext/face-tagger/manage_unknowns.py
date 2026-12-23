@@ -16,7 +16,7 @@ REFS_NPZ = os.environ.get("FT_REFS_NPZ", f"{WORK_DIR}/refs_r100.npz")
 STATE_DB = f"{WORK_DIR}/state.db"
 API = os.environ.get("FT_API", "http://127.0.0.1:2342/api/v1")
 
-CLUSTER_THR = float(os.environ.get("FT_CLUSTER_THR", "0.50"))
+CLUSTER_THR = float(os.environ.get("FT_CLUSTER_THR", "0.58"))
 MIN_PHOTOS = int(os.environ.get("FT_MIN_PHOTOS", "5"))
 
 
@@ -238,7 +238,7 @@ def cmd_rename(cluster_slug: str, person_name: str):
 
     # Retroactively match any remaining unknown_faces in state.db against the newly
     # enrolled embeddings (no image re-embedding needed — vectors are already stored).
-    retro_thr = float(os.environ.get("FT_RETRO_THR", "0.50"))
+    retro_thr = float(os.environ.get("FT_RETRO_THR", "0.58"))
     rem_rows = conn.execute("SELECT id, photo_uid, embedding FROM unknown_faces").fetchall()
     retro_face_ids = []
     retro_photo_uids = set()
