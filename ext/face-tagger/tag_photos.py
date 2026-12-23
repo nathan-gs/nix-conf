@@ -43,10 +43,19 @@ def load_people_config(work_dir: str) -> dict:
         return json.load(f)
 
 
+def _parse_birth_ym(val) -> tuple[int, int]:
+    s = str(val).strip()
+    if "-" in s:
+        parts = s.split("-", 1)
+        return int(parts[0]), int(parts[1])
+    return int(s), 1
+
+
 _PEOPLE_CFG = load_people_config(WORK_DIR)
-MIN_BIRTH_YEAR: dict[str, int] = {
-    str(k): int(v) for k, v in (_PEOPLE_CFG.get("min_birth_year") or {}).items()
+MIN_BIRTH_YM: dict[str, tuple[int, int]] = {
+    str(k): _parse_birth_ym(v) for k, v in (_PEOPLE_CFG.get("min_birth_year") or {}).items()
 }
+MIN_BIRTH_YEAR: dict[str, int] = {k: ym[0] for k, ym in MIN_BIRTH_YM.items()}
 
 
 def log(msg: str):
@@ -81,9 +90,10 @@ def fetch_all_photos_api():
             uid = p.get("UID")
             fhash = p.get("Hash")
             yr = str(p.get("Year", ""))
+            mo = str(p.get("Month", "1") or "1")
             if uid and fhash and uid not in seen:
                 seen.add(uid)
-                rows.append((uid, fhash, yr))
+                rows.append((uid, fhash, f"{yr}-{mo}"))
         offset += page_size
     return rows
 
@@ -215,6 +225,7 @@ def match_embedding(
     face_px: int = 100,
     photo_year: int = 0,
     ref_years: np.ndarray | None = None,
+    photo_month: int = 1,
 ):
     raw_sims = ref_embs @ emb
     adj_sims = raw_sims
@@ -235,9 +246,9 @@ def match_embedding(
     seen_best = False
     for idx in order[:40]:
         p = str(ref_names[idx])
-        # Birth-year sanity guard (prevents pre-birth sibling mix-ups)
-        min_yr = MIN_BIRTH_YEAR.get(p)
-        if min_yr and 1900 < photo_year < min_yr:
+        # Birth year/month sanity guard (prevents pre-birth sibling/cousin mix-ups)
+        min_ym = MIN_BIRTH_YM.get(p)
+        if min_ym and photo_year > 1900 and (photo_year, photo_month or 1) < min_ym:
             continue
         sa = float(adj_sims[idx])
         if not seen_best:
@@ -349,13 +360,17 @@ def main():
         if results:
             n_with_face += 1
             try:
-                iyr = int(yr)
+                if "-" in str(yr):
+                    ys, ms = str(yr).split("-", 1)
+                    iyr, imo = int(ys), int(ms or 1)
+                else:
+                    iyr, imo = int(yr), 1
             except ValueError:
-                iyr = 0
+                iyr, imo = 0, 1
             for box, sc, emb in results:
                 bw = int(min(box[2] - box[0], box[3] - box[1]))
                 person, _ = match_embedding(
-                    emb, ref_embs, ref_names, face_px=bw, photo_year=iyr, ref_years=ref_years
+                    emb, ref_embs, ref_names, face_px=bw, photo_year=iyr, ref_years=ref_years, photo_month=imo
                 )
                 if person:
                     labels.add(slug_map[person])
