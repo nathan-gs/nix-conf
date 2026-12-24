@@ -16,11 +16,14 @@ let
 
   authLog = "/var/log/nginx/matomo-auth.log";
 
-  # Exit 0 (= never ban) for our own WAN address, as last seen by
-  # cloudflare-dyndns. See the matomo-auth-custom jail below.
-  isOwnWanIp = pkgs.writeShellScript "fail2ban-is-own-wan-ip" ''
-    exec ${pkgs.gnugrep}/bin/grep -qxF -- "$1" /var/lib/cloudflare-dyndns/last-ip
-  '';
+  # Matomo's own per-IP limiter: 3 failed logins an hour (2 retries; it blocks
+  # above this number) instead of 21. It also sees wrong 2FA codes, which are a
+  # plain 200 and so invisible to the fail2ban jail.
+  loginSettings = {
+    maxAllowedRetries = 2;
+    allowedRetriesTimeRange = 60;
+    whitelisteBruteForceIps = config.homeNetwork.trustedSources;
+  };
 in
 {
   # The login form and the API/MCP endpoint are reachable from the internet, so
@@ -47,26 +50,26 @@ in
   # fail2ban refuses to start when a jail's log file is missing.
   systemd.tmpfiles.rules = [ "f ${authLog} 0640 nginx nginx -" ];
 
-  environment.etc."fail2ban/filter.d/matomo-auth-custom.conf".source =
-    ../network/fail2ban/matomo-auth-custom.conf;
-
   # Two rejected credentials within a day bans the client for a day, on every
   # vhost (nginx-deny), doubling for repeat offenders (bantime-increment).
   #
-  # Our own WAN address is exempt, like the LAN and WireGuard already are:
-  # t.nathan.gs resolves to Cloudflare at home too, so the whole house arrives
-  # from that one address. Claude Code alone sends 401s in pairs when its token
-  # is missing or stale, which is an instant ban for everyone.
-  services.fail2ban.jails.matomo-auth-custom.settings = {
-    enabled = true;
-    filter = "matomo-auth-custom";
-    backend = "auto";
-    logpath = authLog;
-    maxretry = 2;
-    findtime = 86400;
-    bantime = 86400;
-    ignorecommand = "${isOwnWanIp} <ip>";
-    action = "%(action_)s\n         nginx-deny[name=%(__name__)s]";
+  # Our own WAN address (as last seen by cloudflare-dyndns) is exempt, like the
+  # LAN and WireGuard already are: t.nathan.gs resolves to Cloudflare at home
+  # too, so the whole house arrives from that one address. Claude Code alone
+  # sends 401s in pairs when its token is missing or stale, which is an instant
+  # ban for everyone.
+  services.fail2ban.jails.matomo-auth-custom = {
+    # nginx already decided: every line in authLog is one attempt.
+    filter.Definition.failregex = "^<ADDR> \\[";
+    settings = {
+      backend = "auto";
+      logpath = authLog;
+      maxretry = 2;
+      findtime = 86400;
+      bantime = 86400;
+      ignorecommand = "${pkgs.gnugrep}/bin/grep -qxF <ip> /var/lib/cloudflare-dyndns/last-ip";
+      action = "%(action_)s\n         nginx-deny[name=%(__name__)s]";
+    };
   };
 
   # Reach our own Matomo directly instead of through Cloudflare. Matomo refuses
@@ -198,13 +201,8 @@ in
       # Keep in step with the archive timer above.
       matomo-console config:set --section=General \
         --key=time_before_today_archive_considered_outdated --value=300
-      # Matomo's own per-IP limiter: 3 failed logins an hour (2 retries; it
-      # blocks above this number) instead of 21. It also sees wrong 2FA codes,
-      # which are a plain 200 and so invisible to the fail2ban jail.
-      matomo-console config:set --section=Login --key=maxAllowedRetries --value=2
-      matomo-console config:set --section=Login --key=allowedRetriesTimeRange --value=60
-      matomo-console config:set ${lib.escapeShellArg
-        "Login.whitelisteBruteForceIps=${builtins.toJSON config.homeNetwork.trustedSources}"}
+      matomo-console config:set ${lib.escapeShellArgs
+        (lib.mapAttrsToList (key: value: "Login.${key}=${builtins.toJSON value}") loginSettings)}
       # Use SMTP directly: /etc/msmtprc is root-only (0600), so the matomo user
       # cannot use sendmail/msmtp for scheduled update notifications.
       matomo-console config:set --section=mail \
