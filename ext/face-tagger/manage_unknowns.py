@@ -294,22 +294,21 @@ def cmd_rename_person(old_name: str, new_name: str):
     refs = np.load(REFS_NPZ, allow_pickle=False)
     ref_names = [str(n) for n in refs["names"].tolist()]
     matched_idx = [i for i, n in enumerate(ref_names) if slugify(n) == old_slug]
-    if not matched_idx:
-        print(f"Person '{old_name}' (slug '{old_slug}') not found in {REFS_NPZ}.")
-        sys.exit(1)
-
-    old_display = sorted({ref_names[i] for i in matched_idx})
-    for i in matched_idx:
-        ref_names[i] = new_name
-    tmp_npz = f"{REFS_NPZ}.tmp.npz"
-    np.savez(
-        tmp_npz,
-        embs=refs["embs"].astype(np.float32),
-        names=np.array(ref_names),
-        years=refs["years"],
-    )
-    os.replace(tmp_npz, REFS_NPZ)
-    print(f"Renamed {len(matched_idx)} refs {old_display} -> '{new_name}' in {REFS_NPZ}")
+    if matched_idx:
+        old_display = sorted({ref_names[i] for i in matched_idx})
+        for i in matched_idx:
+            ref_names[i] = new_name
+        tmp_npz = f"{REFS_NPZ}.tmp.npz"
+        np.savez(
+            tmp_npz,
+            embs=refs["embs"].astype(np.float32),
+            names=np.array(ref_names),
+            years=refs["years"],
+        )
+        os.replace(tmp_npz, REFS_NPZ)
+        print(f"Renamed {len(matched_idx)} refs {old_display} -> '{new_name}' in {REFS_NPZ}")
+    else:
+        print(f"Note: no refs for '{old_name}' (slug '{old_slug}') in {REFS_NPZ}; checking PhotoPrism labels...")
 
     if old_label == new_label:
         print(f"Label slug unchanged ({old_label}); no PhotoPrism migration needed.")
@@ -318,6 +317,9 @@ def cmd_rename_person(old_name: str, new_name: str):
     labels = api_json("GET", "/labels?count=1000&all=true")
     old_label_id = next((l.get("ID") for l in labels if l.get("Slug") == old_label), None)
     if old_label_id is None:
+        if not matched_idx:
+            print(f"Label '{old_label}' not found in PhotoPrism either.")
+            sys.exit(1)
         print(f"Label '{old_label}' not found in PhotoPrism; skipped photo migration.")
         return
 
