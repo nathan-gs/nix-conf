@@ -76,7 +76,8 @@
     };
     locations."@pp_auth_login" = {
       extraConfig = ''
-        proxy_pass http://127.0.0.1:${toString authPort}/redirect;
+        rewrite ^ /redirect break;
+        proxy_pass http://127.0.0.1:${toString authPort};
         proxy_method GET;
         proxy_pass_request_body off;
         proxy_set_header Content-Length "";
