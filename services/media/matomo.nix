@@ -13,8 +13,63 @@ let
       cp -a ${provider}/share/plugins/Provider $out/share/plugins/Provider
     '';
   });
+
+  authLog = "/var/log/nginx/matomo-auth.log";
+
+  # Exit 0 (= never ban) for our own WAN address, as last seen by
+  # cloudflare-dyndns. See the matomo-auth-custom jail below.
+  isOwnWanIp = pkgs.writeShellScript "fail2ban-is-own-wan-ip" ''
+    exec ${pkgs.gnugrep}/bin/grep -qxF -- "$1" /var/lib/cloudflare-dyndns/last-ip
+  '';
 in
 {
+  # The login form and the API/MCP endpoint are reachable from the internet, so
+  # rejected credentials are logged separately and banned on the second one.
+  # Matomo answers 401 to a bad API token and 403 to a failed login POST;
+  # merely opening the login page is neither. The shared access.log cannot be
+  # used for this: it does not say which vhost a request was for.
+  services.nginx.commonHttpConfig = ''
+    # A 401 is an attempt unless it carries a session cookie and no credential:
+    # that is a dashboard tab whose session expired, still polling its widgets.
+    map "$http_authorization$arg_token_auth:$cookie_MATOMO_SESSID" $matomo_401_is_attempt {
+      default 1;
+      "~^:." 0;
+    }
+    map "$status:$request_method" $matomo_auth_failed {
+      default 0;
+      "~^401:" $matomo_401_is_attempt;
+      "403:POST" 1;
+    }
+    # No client-supplied text: nothing to confuse fail2ban, no tokens on disk.
+    log_format matomo_auth '$remote_addr [$time_local] $status';
+  '';
+
+  # fail2ban refuses to start when a jail's log file is missing.
+  systemd.tmpfiles.rules = [ "f ${authLog} 0640 nginx nginx -" ];
+
+  environment.etc."fail2ban/filter.d/matomo-auth-custom.conf".source =
+    ../network/fail2ban/matomo-auth-custom.conf;
+
+  # Two rejected credentials within a day bans the client for a day, on every
+  # vhost (nginx-deny), doubling for repeat offenders (bantime-increment).
+  #
+  # Our own WAN address is exempt, like the LAN and WireGuard already are:
+  # t.nathan.gs resolves to Cloudflare at home too, so the whole house,
+  # including the archiver below, arrives from that one address. Claude Code
+  # alone sends 401s in pairs when its token is missing or stale, which is an
+  # instant ban for everyone.
+  services.fail2ban.jails.matomo-auth-custom.settings = {
+    enabled = true;
+    filter = "matomo-auth-custom";
+    backend = "auto";
+    logpath = authLog;
+    maxretry = 2;
+    findtime = 86400;
+    bantime = 86400;
+    ignorecommand = "${isOwnWanIp} <ip>";
+    action = "%(action_)s\n         nginx-deny[name=%(__name__)s]";
+  };
+
   services.matomo = {
     enable = true;
 
@@ -35,6 +90,14 @@ in
       '';
 
       locations = {
+        # Everything but the tracker goes through index.php, so visitors'
+        # /mt and /matomo.php hits can never count as login attempts. An
+        # access_log here replaces the default one, hence both.
+        "= /index.php".extraConfig = ''
+          access_log /var/log/nginx/access.log;
+          access_log ${authLog} matomo_auth if=$matomo_auth_failed;
+        '';
+
         # Only this one location: /mt → /matomo.php (exact match, GET/POST allowed)
         "= /mt" = {
           priority = 100;  # higher than most defaults to catch it early
