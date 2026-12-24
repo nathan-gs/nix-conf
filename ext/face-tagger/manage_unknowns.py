@@ -520,21 +520,31 @@ def cmd_rename(cluster_slug: str, person_name: str):
     print("Future photos of this person will be tagged automatically by face-tagger.")
 
 
-def load_people_slugs(work_dir: str) -> tuple[set[str], set[str], set[str]]:
+def load_priority_map(work_dir: str) -> dict[str, int]:
+    """Load slug -> priority map from people.json groups (falling back to legacy lists)."""
     path = f"{work_dir}/people.json"
     if not os.path.isfile(path):
-        return set(), set(), set()
+        return {}
     with open(path, "r", encoding="utf-8") as f:
         cfg = json.load(f)
-    to_slugs = lambda items: {f"person-{slugify(str(n))}" for n in (items or [])}
-    return (
-        to_slugs(cfg.get("core_family")),
-        to_slugs(cfg.get("extended_family")),
-        to_slugs(cfg.get("work_people")),
-    )
+    prio_map: dict[str, int] = {}
+    groups = cfg.get("groups") or {}
+    g_prios = cfg.get("group_priorities") or {}
+    if groups and g_prios:
+        for grp, names in groups.items():
+            if grp not in g_prios:
+                continue
+            p = int(g_prios[grp])
+            for n in (names or []):
+                prio_map[f"person-{slugify(str(n))}"] = p
+        return prio_map
+    for grp, p in (("core_family", 100), ("extended_family", 50), ("work_people", 3)):
+        for n in (cfg.get(grp) or []):
+            prio_map[f"person-{slugify(str(n))}"] = p
+    return prio_map
 
 
-CORE_FAMILY, EXTENDED_FAMILY, WORK_PEOPLE = load_people_slugs(WORK_DIR)
+PRIORITY_MAP = load_priority_map(WORK_DIR)
 
 
 def cmd_sync_priorities():
@@ -545,20 +555,16 @@ def cmd_sync_priorities():
         uid = lbl.get("UID")
         if not uid:
             continue
-        if slug in CORE_FAMILY:
-            want = 100
-        elif slug in EXTENDED_FAMILY:
-            want = 50
-        elif slug in WORK_PEOPLE:
-            want = 3
+        if slug in PRIORITY_MAP:
+            want = PRIORITY_MAP[slug]
         elif slug.startswith("person-"):
             want = 10
         elif slug == "has-face":
             want = 5
         elif slug == "has-unknown":
-            want = 1
+            want = -6
         elif slug.startswith("unknown-"):
-            want = 2
+            want = -5
         else:
             continue
         if lbl.get("Priority") != want:
