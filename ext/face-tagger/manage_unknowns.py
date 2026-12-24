@@ -560,7 +560,7 @@ def cmd_sync_priorities():
         elif slug.startswith("person-"):
             want = 10
         elif slug == "has-face":
-            want = 5
+            want = -10
         elif slug == "has-unknown":
             want = -6
         elif slug.startswith("unknown-"):
