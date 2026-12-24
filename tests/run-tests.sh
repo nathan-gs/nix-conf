@@ -47,6 +47,14 @@ else
   FAILED=$(( FAILED + 1 ))
 fi
 
+echo "=== test-nginx-config ==="
+if nix build --no-link "${REPO_ROOT}#checks.x86_64-linux.nginx-config"; then
+  echo "  PASS: nginx-config test"
+else
+  echo "  FAIL: nginx-config test" >&2
+  FAILED=$(( FAILED + 1 ))
+fi
+
 if (( FAILED > 0 )); then
   echo "FAILED: ${FAILED} test suite(s) failed" >&2
   exit 1

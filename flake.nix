@@ -76,6 +76,38 @@
           python3 src/tests/test-photoprism-ha-auth.py
           touch $out
         '';
+        nginx-config =
+          let
+            nginxCfg = self.nixosConfigurations.nhtpc.config.services.nginx;
+            nginxPreStart = pkgs.writeText "nginx-pre-start" self.nixosConfigurations.nhtpc.config.systemd.services.nginx.preStart;
+          in
+          pkgs.runCommand "test-nginx-config" {
+            nativeBuildInputs = [ nginxCfg.package pkgs.openssl pkgs.gnused pkgs.gnugrep ];
+          } ''
+            set -euo pipefail
+            conf_path="$(grep -oE "/nix/store/[^' ]+-nginx\.conf" ${nginxPreStart} | head -n1)"
+            test -n "$conf_path"
+
+            mkdir -p "$TMPDIR/nginx" "$TMPDIR/log" "$TMPDIR/fail2ban"
+            openssl req -x509 -newkey rsa:2048 -nodes \
+              -keyout "$TMPDIR/key.pem" \
+              -out "$TMPDIR/cert.pem" \
+              -days 1 -subj "/CN=localhost" 2>/dev/null
+
+            sed -E \
+              -e "s#(listen [^;]*):80([ ;])#\1:8080\2#g" \
+              -e "s#(listen [^;]*):443([ ;])#\1:8443\2#g" \
+              -e "s#^http \\{#http {\n  access_log $TMPDIR/log/access.log;#" \
+              -e "s#pid /run/nginx/nginx\.pid;#pid $TMPDIR/nginx/nginx.pid;#g" \
+              -e "s#/var/log/nginx/#$TMPDIR/log/#g" \
+              -e "s#/var/lib/acme/[^/]+/(fullchain|chain)\.pem#$TMPDIR/cert.pem#g" \
+              -e "s#/var/lib/acme/[^/]+/key\.pem#$TMPDIR/key.pem#g" \
+              -e "s#/var/lib/nginx-fail2ban/#$TMPDIR/fail2ban/#g" \
+              "$conf_path" > "$TMPDIR/nginx.conf"
+
+            nginx -p "$TMPDIR/nginx" -e "$TMPDIR/log/error.log" -c "$TMPDIR/nginx.conf" -t
+            touch $out
+          '';
       };
 
       nixosConfigurations = {
