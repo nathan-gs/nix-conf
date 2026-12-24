@@ -20,6 +20,7 @@ API = os.environ.get("FT_API", "http://127.0.0.1:2342/api/v1")
 CLUSTER_THR = float(os.environ.get("FT_CLUSTER_THR", "0.58"))
 MIN_PHOTOS = int(os.environ.get("FT_MIN_PHOTOS", "5"))
 YEAR_WINDOW = int(os.environ.get("FT_CLUSTER_YEAR_WINDOW", "1"))
+MIN_EVENTS = int(os.environ.get("FT_CLUSTER_MIN_EVENTS", "2"))
 
 
 def slugify(name: str) -> str:
@@ -55,25 +56,28 @@ def init_cluster_tables(conn):
     conn.commit()
 
 
-def fetch_photo_years(target_uids: set[str]) -> dict[str, int]:
-    """Fetch capture year per photo_uid from PhotoPrism API for year-windowed clustering."""
-    years: dict[str, int] = {}
+def fetch_photo_meta(target_uids: set[str]) -> dict[str, tuple[int, str, str]]:
+    """Fetch (year, YYYY-MM-DD, path) per photo_uid from PhotoPrism API."""
+    meta: dict[str, tuple[int, str, str]] = {}
     offset = 0
     page_size = 1000
-    while len(years) < len(target_uids):
+    while len(meta) < len(target_uids):
         batch = api_json("GET", f"/photos?count={page_size}&offset={offset}&merged=true&type=image&order=newest")
         if not batch:
             break
         for p in batch:
             uid = p.get("UID")
-            if uid in target_uids and uid not in years:
+            if uid in target_uids and uid not in meta:
                 try:
                     yr = int(p.get("Year") or 0)
                 except (TypeError, ValueError):
                     yr = 0
-                years[uid] = yr if yr > 1900 else 0
+                yr = yr if yr > 1900 else 0
+                ymd = f"{p.get('Year') or 0}-{p.get('Month') or 0}-{p.get('Day') or 0}"
+                path = str(p.get("Path") or "")
+                meta[uid] = (yr, ymd, path)
         offset += page_size
-    return years
+    return meta
 
 
 def cmd_cluster():
@@ -95,13 +99,14 @@ def cmd_cluster():
     embs = np.stack([np.frombuffer(r[2], dtype=np.float16).astype(np.float32) for r in rows], axis=0)
     embs /= (np.linalg.norm(embs, axis=1, keepdims=True) + 1e-12)
 
-    uid_years = fetch_photo_years(set(uids)) if YEAR_WINDOW >= 0 else {}
-    face_years = [uid_years.get(u, 0) for u in uids]
+    uid_meta = fetch_photo_meta(set(uids)) if (YEAR_WINDOW >= 0 or MIN_EVENTS > 1) else {}
+    face_years = [uid_meta[u][0] if u in uid_meta else 0 for u in uids]
     seed_thr = max(0.0, CLUSTER_THR - 0.03)
 
     print(
         f"Clustering {len(rows)} unknown face embeddings "
-        f"(thr={CLUSTER_THR}, seed_thr={seed_thr:.2f}, year_window=±{YEAR_WINDOW}y, min_photos={MIN_PHOTOS})..."
+        f"(thr={CLUSTER_THR}, seed_thr={seed_thr:.2f}, year_window=±{YEAR_WINDOW}y, "
+        f"min_photos={MIN_PHOTOS}, min_events={MIN_EVENTS})..."
     )
 
     # Greedy centroid clustering with fixed seed anchor + fixed capture-year window.
@@ -140,13 +145,25 @@ def cmd_cluster():
         seed_years.append(fy)
         members.append([i])
 
-    # Keep only clusters spanning >= MIN_PHOTOS unique photos, sorted largest first
+    # Keep only clusters spanning >= MIN_PHOTOS unique photos AND >= MIN_EVENTS
+    # distinct folders or capture days (hides single-event weddings/conferences while
+    # keeping their embeddings in unknown_faces in case the person recurs later).
     big = []
+    skipped_single_event = 0
     for c, mem in zip(centroids, members):
         uniq_uids = sorted({uids[idx] for idx in mem})
-        if len(uniq_uids) >= MIN_PHOTOS:
-            big.append((len(uniq_uids), c, mem, uniq_uids))
+        if len(uniq_uids) < MIN_PHOTOS:
+            continue
+        if MIN_EVENTS > 1:
+            days = {uid_meta[u][1] for u in uniq_uids if u in uid_meta and uid_meta[u][1]}
+            paths = {uid_meta[u][2] for u in uniq_uids if u in uid_meta and uid_meta[u][2]}
+            if len(days) < MIN_EVENTS and len(paths) < MIN_EVENTS:
+                skipped_single_event += 1
+                continue
+        big.append((len(uniq_uids), c, mem, uniq_uids))
     big.sort(key=lambda x: -x[0])
+    if skipped_single_event:
+        print(f"Hid {skipped_single_event} single-event cluster(s) (kept in unknown_faces for future matches).")
 
     # Clear previous cluster mappings
     conn.execute("DELETE FROM unknown_clusters")
