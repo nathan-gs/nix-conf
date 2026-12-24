@@ -41,9 +41,13 @@
   # the shared wildcard cert (services/network/nginx.nix).
   services.nginx.cloudflareAcmeDomains = [ "photoprism.nathan.gs" ];
 
+  services.photoprism-ha-auth.enable = true;
+
   # Public vhost (needed for corporate-VPN laptops that cannot reach LAN/WG).
-  # Gated by Cloudflare-only origin check + HTTP Basic Auth.
-  services.nginx.virtualHosts."photoprism.nathan.gs" = {
+  # Gated by Cloudflare-only origin check + HTTP Basic Auth + HA push 2FA.
+  services.nginx.virtualHosts."photoprism.nathan.gs" = let
+    authPort = config.services.photoprism-ha-auth.port;
+  in {
     forceSSL = true;
     useACMEHost = "photoprism.nathan.gs";
     basicAuth = config.secrets.nginx.basicAuth;
@@ -53,6 +57,43 @@
     locations."/" = {
       proxyPass = "http://127.0.0.1:2342";
       proxyWebsockets = true;
+      extraConfig = ''
+        auth_request /_pp_auth/check;
+        error_page 403 = @pp_auth_login;
+      '';
+    };
+    locations."= /_pp_auth/check" = {
+      extraConfig = ''
+        internal;
+        proxy_pass http://127.0.0.1:${toString authPort}/check;
+        proxy_pass_request_body off;
+        proxy_set_header Content-Length "";
+        proxy_set_header X-Original-URI $request_uri;
+        proxy_set_header Cookie $http_cookie;
+        proxy_set_header X-Real-IP $remote_addr;
+      '';
+    };
+    locations."@pp_auth_login" = {
+      extraConfig = ''
+        proxy_pass http://127.0.0.1:${toString authPort}/redirect;
+        proxy_method GET;
+        proxy_pass_request_body off;
+        proxy_set_header Content-Length "";
+        proxy_set_header X-Original-URI $request_uri;
+        proxy_set_header Accept $http_accept;
+      '';
+    };
+    locations."= /_pp_auth/login" = {
+      proxyPass = "http://127.0.0.1:${toString authPort}/login";
+      extraConfig = "proxy_cookie_path off;";
+    };
+    locations."= /_pp_auth/start" = {
+      proxyPass = "http://127.0.0.1:${toString authPort}/start";
+      extraConfig = "proxy_cookie_path off;";
+    };
+    locations."= /_pp_auth/status" = {
+      proxyPass = "http://127.0.0.1:${toString authPort}/status";
+      extraConfig = "proxy_cookie_path off;";
     };
     locations."/slideshow" = {
       extraConfig = "deny all;";

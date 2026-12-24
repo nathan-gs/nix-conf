@@ -44,6 +44,7 @@
 
     # Media & web apps
     ../services/media/photoprism.nix
+    ../services/media/photoprism-ha-auth.nix
     ../services/media/photoprism-face-tagger.nix
     ../services/media/komga.nix
     ../services/media/jellyfin.nix
