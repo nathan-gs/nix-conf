@@ -54,10 +54,9 @@ in
   # vhost (nginx-deny), doubling for repeat offenders (bantime-increment).
   #
   # Our own WAN address is exempt, like the LAN and WireGuard already are:
-  # t.nathan.gs resolves to Cloudflare at home too, so the whole house,
-  # including the archiver below, arrives from that one address. Claude Code
-  # alone sends 401s in pairs when its token is missing or stale, which is an
-  # instant ban for everyone.
+  # t.nathan.gs resolves to Cloudflare at home too, so the whole house arrives
+  # from that one address. Claude Code alone sends 401s in pairs when its token
+  # is missing or stale, which is an instant ban for everyone.
   services.fail2ban.jails.matomo-auth-custom.settings = {
     enabled = true;
     filter = "matomo-auth-custom";
@@ -69,6 +68,12 @@ in
     ignorecommand = "${isOwnWanIp} <ip>";
     action = "%(action_)s\n         nginx-deny[name=%(__name__)s]";
   };
+
+  # Reach our own Matomo directly instead of through Cloudflare. Matomo refuses
+  # every API call from an IP over its failed-login limit (set below), valid
+  # tokens included, so the archiver must not share the house's WAN address
+  # with whichever client holds a stale token.
+  networking.hosts."127.0.0.1" = [ matomoDomain ];
 
   services.matomo = {
     enable = true;
@@ -177,6 +182,13 @@ in
   # Default 128M causes empty responses on week/month/year report archiving
   services.phpfpm.pools.matomo.phpOptions.memory_limit = "512M";
 
+  # The setup script only runs when phpfpm starts, and the module restarts that
+  # on package changes alone, so a changed setting would otherwise sit unapplied
+  # until the next Matomo update.
+  systemd.services.phpfpm-matomo.restartTriggers = [
+    (builtins.hashString "sha256" config.systemd.services.matomo-setup-update.script)
+  ];
+
   # Files are in the package; activation writes Plugins[] into config.ini.php.
   systemd.services.matomo-setup-update.script = lib.mkAfter ''
     if test -f /var/lib/matomo/config/config.ini.php &&
@@ -186,6 +198,13 @@ in
       # Keep in step with the archive timer above.
       matomo-console config:set --section=General \
         --key=time_before_today_archive_considered_outdated --value=300
+      # Matomo's own per-IP limiter: 3 failed logins an hour (2 retries; it
+      # blocks above this number) instead of 21. It also sees wrong 2FA codes,
+      # which are a plain 200 and so invisible to the fail2ban jail.
+      matomo-console config:set --section=Login --key=maxAllowedRetries --value=2
+      matomo-console config:set --section=Login --key=allowedRetriesTimeRange --value=60
+      matomo-console config:set ${lib.escapeShellArg
+        "Login.whitelisteBruteForceIps=${builtins.toJSON config.homeNetwork.trustedSources}"}
       # Use SMTP directly: /etc/msmtprc is root-only (0600), so the matomo user
       # cannot use sendmail/msmtp for scheduled update notifications.
       matomo-console config:set --section=mail \
