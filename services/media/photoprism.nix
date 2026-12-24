@@ -69,6 +69,7 @@
         proxy_pass_request_body off;
         proxy_set_header Content-Length "";
         proxy_set_header X-Original-URI $request_uri;
+        proxy_set_header X-Auth-User $remote_user;
         proxy_set_header Cookie $http_cookie;
         proxy_set_header X-Real-IP $remote_addr;
       '';
@@ -85,15 +86,24 @@
     };
     locations."= /_pp_auth/login" = {
       proxyPass = "http://127.0.0.1:${toString authPort}/login";
-      extraConfig = "proxy_cookie_path off;";
+      extraConfig = ''
+        proxy_cookie_path off;
+        proxy_set_header X-Auth-User $remote_user;
+      '';
     };
     locations."= /_pp_auth/start" = {
       proxyPass = "http://127.0.0.1:${toString authPort}/start";
-      extraConfig = "proxy_cookie_path off;";
+      extraConfig = ''
+        proxy_cookie_path off;
+        proxy_set_header X-Auth-User $remote_user;
+      '';
     };
     locations."= /_pp_auth/status" = {
       proxyPass = "http://127.0.0.1:${toString authPort}/status";
-      extraConfig = "proxy_cookie_path off;";
+      extraConfig = ''
+        proxy_cookie_path off;
+        proxy_set_header X-Auth-User $remote_user;
+      '';
     };
     locations."/slideshow" = {
       extraConfig = "deny all;";

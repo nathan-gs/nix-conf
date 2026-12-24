@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import argparse
+import base64
 import dataclasses
 import hashlib
 import hmac
@@ -33,11 +34,19 @@ ACTION_APPROVE_PREFIX = "pp_approve_"
 ACTION_DENY_PREFIX = "pp_deny_"
 ACTION_RE = re.compile(r"^pp_(approve|deny)_([0-9a-f]{32})$")
 
+DEFAULT_USER_TARGETS = {
+    "nathan": "mobile_app_nphone_p10pro",
+    "nathan@nathan.gs": "mobile_app_nphone_p10pro",
+    "femke": "mobile_app_fphone",
+}
+
 
 @dataclasses.dataclass
 class Challenge:
     challenge_id: str
     callback_token: str
+    user: str
+    notify_service: str
     code: str
     next_url: str
     client_ip: str
@@ -52,15 +61,18 @@ class Config:
     listen_host: str = "127.0.0.1"
     listen_port: int = 2349
     ha_url: str = "http://127.0.0.1:8123"
-    ha_notify_service: str = "mobile_app_fphone"
+    user_targets: dict[str, str] = dataclasses.field(
+        default_factory=lambda: dict(DEFAULT_USER_TARGETS)
+    )
     ha_token_file: str = "/var/lib/photoprism-ha-auth/ha-token"
     session_key_file: str = "/var/lib/photoprism-ha-auth/session.key"
     session_ttl_seconds: int = 86400
     challenge_ttl_seconds: int = 120
     min_push_interval_seconds: float = 10.0
     max_pushes_per_window: int = 5
+    max_global_pushes_per_window: int = 10
     push_window_seconds: float = 300.0
-    max_pending_challenges: int = 5
+    max_pending_challenges: int = 8
     cookie_prefix: str = "/_pp_auth"
     notification_tag: str = "photoprism_2fa"
     secure_cookie: bool = True
@@ -72,6 +84,15 @@ def sanitize_header_text(raw: str | None, max_len: int = 120) -> str:
     cleaned = "".join(ch if 32 <= ord(ch) < 127 else " " for ch in raw)
     cleaned = " ".join(cleaned.split())
     return cleaned[:max_len]
+
+
+def normalize_user(raw: str | None) -> str:
+    return sanitize_header_text(raw, 128).lower()
+
+
+def display_user_name(user: str) -> str:
+    base = user.split("@", 1)[0].strip()
+    return base.capitalize() if base else "your"
 
 
 def sanitize_next(raw: str | None) -> str:
@@ -136,6 +157,28 @@ def parse_cookies(header_value: str | None) -> dict[str, str]:
     return cookies
 
 
+def format_duration(seconds: int) -> str:
+    if seconds % 3600 == 0:
+        hours = seconds // 3600
+        return "1 hour" if hours == 1 else f"{hours} hours"
+    if seconds % 60 == 0:
+        mins = seconds // 60
+        return "1 minute" if mins == 1 else f"{mins} minutes"
+    return f"{seconds} seconds"
+
+
+def _b64_encode(value: str) -> str:
+    return base64.urlsafe_b64encode(value.encode("utf-8")).rstrip(b"=").decode("ascii")
+
+
+def _b64_decode(value: str) -> str | None:
+    try:
+        padded = value + "=" * (-len(value) % 4)
+        return base64.urlsafe_b64decode(padded.encode("ascii")).decode("utf-8")
+    except Exception:  # noqa: BLE001
+        return None
+
+
 def load_or_create_session_key(path_str: str) -> bytes:
     path = Path(path_str)
     if path.exists():
@@ -164,6 +207,10 @@ def load_ha_token(path_str: str) -> str | None:
     return token or None
 
 
+class MissingTokenError(RuntimeError):
+    pass
+
+
 class AuthState:
     def __init__(
         self,
@@ -173,36 +220,54 @@ class AuthState:
         clock: Callable[[], float] = time.time,
     ) -> None:
         self.config = config
+        self.user_targets = {
+            normalize_user(k): v.strip()
+            for k, v in config.user_targets.items()
+            if normalize_user(k) and v.strip()
+        }
         self.session_key = session_key
         self.notifier = notifier or self._send_ha_notification
         self.clock = clock
         self._lock = threading.Lock()
         self._challenges: dict[str, Challenge] = {}
-        self._push_times: list[float] = []
-        self._last_attempt_time: float = 0.0
+        self._user_push_times: dict[str, list[float]] = {}
+        self._global_push_times: list[float] = []
+        self._last_attempt_time: dict[str, float] = {}
 
-    # --- Session cookies ---
+    def target_for_user(self, raw_user: str | None) -> tuple[str, str | None]:
+        user = normalize_user(raw_user)
+        if not user:
+            return "", None
+        return user, self.user_targets.get(user)
 
-    def make_session_token(self) -> str:
+    # --- Session cookies (bound to Basic Auth user) ---
+
+    def make_session_token(self, user: str) -> str:
+        norm_user = normalize_user(user)
         now = int(self.clock())
         exp = now + self.config.session_ttl_seconds
+        user_b64 = _b64_encode(norm_user)
         nonce = secrets.token_hex(12)
-        payload = f"v1.{now}.{exp}.{nonce}"
+        payload = f"v2.{now}.{exp}.{user_b64}.{nonce}"
         sig = hmac.new(self.session_key, payload.encode("ascii"), hashlib.sha256).hexdigest()
         return f"{payload}.{sig}"
 
-    def verify_session_token(self, token: str | None) -> bool:
-        if not token:
+    def verify_session_token(self, token: str | None, expected_user: str | None) -> bool:
+        norm_expected = normalize_user(expected_user)
+        if not token or not norm_expected:
             return False
         parts = token.split(".")
-        if len(parts) != 5 or parts[0] != "v1":
+        if len(parts) != 6 or parts[0] != "v2":
             return False
-        _, iat_s, exp_s, nonce, sig = parts
-        if not (iat_s.isdigit() and exp_s.isdigit() and len(nonce) == 24 and len(sig) == 64):
+        _, iat_s, exp_s, user_b64, nonce, sig = parts
+        if not (iat_s.isdigit() and exp_s.isdigit() and user_b64 and len(nonce) == 24 and len(sig) == 64):
             return False
-        payload = f"v1.{iat_s}.{exp_s}.{nonce}"
+        payload = f"v2.{iat_s}.{exp_s}.{user_b64}.{nonce}"
         expected = hmac.new(self.session_key, payload.encode("ascii"), hashlib.sha256).hexdigest()
         if not hmac.compare_digest(sig, expected):
+            return False
+        token_user = _b64_decode(user_b64)
+        if token_user is None or not hmac.compare_digest(token_user, norm_expected):
             return False
         now = int(self.clock())
         iat = int(iat_s)
@@ -216,20 +281,41 @@ class AuthState:
         for cid in expired:
             del self._challenges[cid]
         cutoff = now - self.config.push_window_seconds
-        self._push_times = [t for t in self._push_times if t > cutoff]
+        self._global_push_times = [t for t in self._global_push_times if t > cutoff]
+        for u in list(self._user_push_times):
+            kept = [t for t in self._user_push_times[u] if t > cutoff]
+            if kept:
+                self._user_push_times[u] = kept
+            else:
+                del self._user_push_times[u]
 
-    def get_pending_for_browser(self, challenge_id: str | None) -> Challenge | None:
-        if not challenge_id:
+    def get_pending_for_browser(self, challenge_id: str | None, expected_user: str | None) -> Challenge | None:
+        norm_user = normalize_user(expected_user)
+        if not challenge_id or not norm_user:
             return None
         now = self.clock()
         with self._lock:
             self._prune_locked(now)
             c = self._challenges.get(challenge_id)
-            if c and c.status == "pending":
+            if c and c.status == "pending" and hmac.compare_digest(c.user, norm_user):
                 return c
             return None
 
-    def start_challenge(self, next_url: str, client_ip: str, user_agent: str) -> tuple[Challenge | None, int, str]:
+    def start_challenge(
+        self,
+        raw_user: str | None,
+        next_url: str,
+        client_ip: str,
+        user_agent: str,
+    ) -> tuple[Challenge | None, int, str]:
+        user, notify_service = self.target_for_user(raw_user)
+        if not user or not notify_service:
+            return (
+                None,
+                HTTPStatus.FORBIDDEN,
+                "No Home Assistant approval device is configured for this account.",
+            )
+
         safe_next = sanitize_next(next_url)
         safe_ip = sanitize_header_text(client_ip, 64) or "unknown IP"
         device = describe_user_agent(user_agent)
@@ -237,20 +323,26 @@ class AuthState:
 
         with self._lock:
             self._prune_locked(now)
-            if self._push_times:
-                since_last = now - self._push_times[-1]
+            user_times = self._user_push_times.get(user, [])
+            if user_times:
+                since_last = now - user_times[-1]
                 if since_last < self.config.min_push_interval_seconds:
                     wait = int(self.config.min_push_interval_seconds - since_last) + 1
                     return None, HTTPStatus.TOO_MANY_REQUESTS, f"Please wait {wait}s before requesting another notification."
-            if len(self._push_times) >= self.config.max_pushes_per_window:
+            if len(user_times) >= self.config.max_pushes_per_window:
                 return None, HTTPStatus.TOO_MANY_REQUESTS, "Too many approval requests. Please try again in a few minutes."
-            if self._last_attempt_time and (now - self._last_attempt_time) < 2.0:
+            if len(self._global_push_times) >= self.config.max_global_pushes_per_window:
+                return None, HTTPStatus.TOO_MANY_REQUESTS, "Too many approval requests right now. Please try again in a few minutes."
+            last_attempt = self._last_attempt_time.get(user, 0.0)
+            if last_attempt and (now - last_attempt) < 2.0:
                 return None, HTTPStatus.TOO_MANY_REQUESTS, "Please wait a moment before retrying."
-            self._last_attempt_time = now
+            self._last_attempt_time[user] = now
 
             challenge = Challenge(
                 challenge_id=secrets.token_urlsafe(16),
                 callback_token=secrets.token_hex(16),
+                user=user,
+                notify_service=notify_service,
                 code=f"{secrets.randbelow(100):02d}",
                 next_url=safe_next,
                 client_ip=safe_ip,
@@ -275,9 +367,17 @@ class AuthState:
                 oldest_id = min(self._challenges, key=lambda cid: self._challenges[cid].created_at)
                 del self._challenges[oldest_id]
             self._challenges[challenge.challenge_id] = challenge
-            self._push_times.append(now2)
+            self._user_push_times.setdefault(user, []).append(now2)
+            self._global_push_times.append(now2)
 
-        LOG.info("Sent HA approval challenge code=%s ip=%s device=%s", challenge.code, challenge.client_ip, challenge.device)
+        LOG.info(
+            "Sent HA approval challenge user=%s target=notify.%s code=%s ip=%s device=%s",
+            challenge.user,
+            challenge.notify_service,
+            challenge.code,
+            challenge.client_ip,
+            challenge.device,
+        )
         return challenge, HTTPStatus.OK, ""
 
     def handle_ha_action(self, action: str) -> str | None:
@@ -296,21 +396,27 @@ class AuthState:
                 return None
             matched.status = "approved" if verb == "approve" else "denied"
             result = matched.status
-        LOG.info("HA callback %s challenge code=%s ip=%s", result, matched.code, matched.client_ip)
+        LOG.info(
+            "HA callback %s challenge user=%s code=%s ip=%s",
+            result,
+            matched.user,
+            matched.code,
+            matched.client_ip,
+        )
         return result
 
-    def poll_challenge(self, challenge_id: str | None) -> tuple[str, Challenge | None]:
-        if not challenge_id:
+    def poll_challenge(self, challenge_id: str | None, expected_user: str | None) -> tuple[str, Challenge | None]:
+        norm_user = normalize_user(expected_user)
+        if not challenge_id or not norm_user:
             return "expired", None
         now = self.clock()
         with self._lock:
             self._prune_locked(now)
             c = self._challenges.get(challenge_id)
-            if c is None:
+            if c is None or not hmac.compare_digest(c.user, norm_user):
                 return "expired", None
             if c.status == "pending":
                 return "pending", c
-            # Single-use consumption for approved/denied.
             del self._challenges[challenge_id]
             return c.status, c
 
@@ -320,15 +426,15 @@ class AuthState:
             raise MissingTokenError(
                 f"Home Assistant token file ({self.config.ha_token_file}) is missing or empty."
             )
-        url = f"{self.config.ha_url.rstrip('/')}/api/services/notify/{self.config.ha_notify_service}"
+        url = f"{self.config.ha_url.rstrip('/')}/api/services/notify/{challenge.notify_service}"
         payload = {
             "title": f"PhotoPrism login (code {challenge.code})",
             "message": (
-                f"{challenge.device} from {challenge.client_ip}. "
+                f"{display_user_name(challenge.user)} ({challenge.device}) from {challenge.client_ip}. "
                 f"Tap Approve only if code {challenge.code} matches the screen."
             ),
             "data": {
-                "tag": self.config.notification_tag,
+                "tag": f"{self.config.notification_tag}_{challenge.user.split('@', 1)[0]}",
                 "ttl": 0,
                 "priority": "high",
                 "actions": [
@@ -357,30 +463,21 @@ class AuthState:
                 raise RuntimeError(f"HA notify returned HTTP {resp.status}")
 
 
-class MissingTokenError(RuntimeError):
-    pass
-
-
-def format_duration(seconds: int) -> str:
-    if seconds % 3600 == 0:
-        hours = seconds // 3600
-        return "1 hour" if hours == 1 else f"{hours} hours"
-    if seconds % 60 == 0:
-        mins = seconds // 60
-        return "1 minute" if mins == 1 else f"{mins} minutes"
-    return f"{seconds} seconds"
-
-
 def render_login_page(
     next_url: str,
+    user: str,
+    has_target: bool,
     pending: Challenge | None,
     now: float,
     session_ttl_seconds: int = 86400,
 ) -> bytes:
     safe_next_attr = html.escape(next_url, quote=True)
     duration_text = html.escape(format_duration(session_ttl_seconds))
+    who = html.escape(display_user_name(user))
     initial_state = {
         "next": next_url,
+        "hasTarget": has_target,
+        "who": display_user_name(user),
         "pending": (
             {
                 "code": pending.code,
@@ -493,12 +590,12 @@ def render_login_page(
     <h1>PhotoPrism approval</h1>
 
     <section id="view-idle">
-      <p>Send a Home Assistant approval notification to Femke's phone to unlock access for {duration_text}.</p>
+      <p>Send a Home Assistant approval notification to {who}'s phone to unlock access for {duration_text}.</p>
       <button id="btn-send" type="button">Send approval request</button>
     </section>
 
     <section id="view-waiting" class="hidden">
-      <p>Check the notification on Femke's phone and approve if the code matches:</p>
+      <p>Check the notification on {who}'s phone and approve if the code matches:</p>
       <div class="code" id="code-value">--</div>
       <p class="timer" id="timer-text"></p>
       <p>No prompt after tapping Approve? Check that WireGuard is connected on the phone.</p>
@@ -508,6 +605,10 @@ def render_login_page(
       <p class="error" id="error-text"></p>
       <button id="btn-retry" type="button">Try again</button>
     </section>
+
+    <section id="view-unconfigured" class="hidden">
+      <p class="error">No Home Assistant approval device is configured for this account.</p>
+    </section>
   </main>
 
   <script>
@@ -515,6 +616,7 @@ def render_login_page(
     const idleEl = document.getElementById("view-idle");
     const waitingEl = document.getElementById("view-waiting");
     const errorEl = document.getElementById("view-error");
+    const unconfiguredEl = document.getElementById("view-unconfigured");
     const codeEl = document.getElementById("code-value");
     const timerEl = document.getElementById("timer-text");
     const errorTextEl = document.getElementById("error-text");
@@ -529,6 +631,7 @@ def render_login_page(
       idleEl.classList.add("hidden");
       waitingEl.classList.add("hidden");
       errorEl.classList.add("hidden");
+      unconfiguredEl.classList.add("hidden");
       section.classList.remove("hidden");
     }}
 
@@ -565,7 +668,7 @@ def render_login_page(
           return;
         }}
         if (data.status === "expired") {{
-          showError("Approval request expired. Make sure WireGuard is connected on Femke's phone and try again.");
+          showError(`Approval request expired. Make sure WireGuard is connected on ${{STATE.who}}'s phone and try again.`);
           return;
         }}
         if (typeof data.remaining === "number") {{
@@ -615,7 +718,9 @@ def render_login_page(
     sendBtn.addEventListener("click", () => startRequest(sendBtn));
     retryBtn.addEventListener("click", () => startRequest(retryBtn));
 
-    if (STATE.pending) {{
+    if (!STATE.hasTarget) {{
+      show(unconfiguredEl);
+    }} else if (STATE.pending) {{
       enterWaiting(STATE.pending.code, STATE.pending.remaining);
     }}
   </script>
@@ -687,13 +792,17 @@ def make_handler(state: AuthState) -> type[BaseHTTPRequestHandler]:
         def _cookies(self) -> dict[str, str]:
             return parse_cookies(self.headers.get("Cookie"))
 
+        def _auth_user(self) -> str:
+            return normalize_user(self.headers.get("X-Auth-User"))
+
         def do_GET(self) -> None:  # noqa: N802
             parsed = urllib.parse.urlsplit(self.path)
             path = parsed.path
 
             if path == "/check":
                 token = self._cookies().get(SESSION_COOKIE)
-                if state.verify_session_token(token):
+                user = self._auth_user()
+                if state.verify_session_token(token, user):
                     self._send_bytes(HTTPStatus.OK, b"", "text/plain")
                 else:
                     self._send_bytes(HTTPStatus.FORBIDDEN, b"", "text/plain")
@@ -717,8 +826,9 @@ def make_handler(state: AuthState) -> type[BaseHTTPRequestHandler]:
             if path == "/login":
                 qs = urllib.parse.parse_qs(parsed.query)
                 next_url = sanitize_next(qs.get("next", ["/"])[0])
+                user, notify_service = state.target_for_user(self._auth_user())
                 cookies = self._cookies()
-                if state.verify_session_token(cookies.get(SESSION_COOKIE)):
+                if user and state.verify_session_token(cookies.get(SESSION_COOKIE), user):
                     self._send_bytes(
                         HTTPStatus.FOUND,
                         b"",
@@ -726,19 +836,23 @@ def make_handler(state: AuthState) -> type[BaseHTTPRequestHandler]:
                         extra_headers=[("Location", next_url)],
                     )
                     return
-                pending = state.get_pending_for_browser(cookies.get(PENDING_COOKIE))
+                pending = state.get_pending_for_browser(cookies.get(PENDING_COOKIE), user)
                 body = render_login_page(
                     next_url,
+                    user,
+                    notify_service is not None,
                     pending,
                     state.clock(),
                     state.config.session_ttl_seconds,
                 )
-                self._send_bytes(HTTPStatus.OK, body, "text/html; charset=utf-8")
+                status = HTTPStatus.OK if notify_service is not None else HTTPStatus.FORBIDDEN
+                self._send_bytes(status, body, "text/html; charset=utf-8")
                 return
 
             if path == "/status":
+                user = self._auth_user()
                 pending_id = self._cookies().get(PENDING_COOKIE)
-                status, challenge = state.poll_challenge(pending_id)
+                status, challenge = state.poll_challenge(pending_id, user)
                 if status == "pending" and challenge is not None:
                     self._send_json(
                         HTTPStatus.OK,
@@ -754,7 +868,7 @@ def make_handler(state: AuthState) -> type[BaseHTTPRequestHandler]:
                     f"{PENDING_COOKIE}=; {self._cookie_flags(state.config.cookie_prefix, 0)}",
                 )
                 if status == "approved" and challenge is not None:
-                    sess_tok = state.make_session_token()
+                    sess_tok = state.make_session_token(challenge.user)
                     set_session = (
                         "Set-Cookie",
                         f"{SESSION_COOKIE}={sess_tok}; {self._cookie_flags('/', state.config.session_ttl_seconds)}",
@@ -795,7 +909,12 @@ def make_handler(state: AuthState) -> type[BaseHTTPRequestHandler]:
                 next_url = raw_next if isinstance(raw_next, str) else "/"
                 client_ip = self.headers.get("X-Real-IP") or self.client_address[0]
                 user_agent = self.headers.get("User-Agent", "")
-                challenge, http_status, err = state.start_challenge(next_url, client_ip, user_agent)
+                challenge, http_status, err = state.start_challenge(
+                    self._auth_user(),
+                    next_url,
+                    client_ip,
+                    user_agent,
+                )
                 if challenge is None:
                     self._send_json(http_status, {"error": err})
                     return
@@ -839,17 +958,31 @@ def parse_args(argv: list[str] | None = None) -> Config:
     p.add_argument("--host", default=os.environ.get("PP_AUTH_HOST", "127.0.0.1"))
     p.add_argument("--port", type=int, default=int(os.environ.get("PP_AUTH_PORT", "2349")))
     p.add_argument("--ha-url", default=os.environ.get("PP_AUTH_HA_URL", "http://127.0.0.1:8123"))
-    p.add_argument("--ha-notify-service", default=os.environ.get("PP_AUTH_HA_NOTIFY_SERVICE", "mobile_app_fphone"))
+    p.add_argument(
+        "--user-targets-json",
+        default=os.environ.get("PP_AUTH_USER_TARGETS_JSON", ""),
+        help="JSON object mapping Basic Auth usernames to HA notify.* service names.",
+    )
     p.add_argument("--ha-token-file", default=os.environ.get("PP_AUTH_HA_TOKEN_FILE", "/var/lib/photoprism-ha-auth/ha-token"))
     p.add_argument("--session-key-file", default=os.environ.get("PP_AUTH_SESSION_KEY_FILE", "/var/lib/photoprism-ha-auth/session.key"))
     p.add_argument("--session-ttl", type=int, default=int(os.environ.get("PP_AUTH_SESSION_TTL", "86400")))
     p.add_argument("--challenge-ttl", type=int, default=int(os.environ.get("PP_AUTH_CHALLENGE_TTL", "120")))
     args = p.parse_args(argv)
+
+    user_targets = dict(DEFAULT_USER_TARGETS)
+    if args.user_targets_json:
+        parsed = json.loads(args.user_targets_json)
+        if not isinstance(parsed, dict) or not all(
+            isinstance(k, str) and isinstance(v, str) for k, v in parsed.items()
+        ):
+            raise SystemExit("--user-targets-json must be a JSON object of string->string")
+        user_targets = parsed
+
     return Config(
         listen_host=args.host,
         listen_port=args.port,
         ha_url=args.ha_url,
-        ha_notify_service=args.ha_notify_service,
+        user_targets=user_targets,
         ha_token_file=args.ha_token_file,
         session_key_file=args.session_key_file,
         session_ttl_seconds=args.session_ttl,
@@ -874,10 +1007,10 @@ def main(argv: list[str] | None = None) -> int:
     signal.signal(signal.SIGINT, _shutdown)
 
     LOG.info(
-        "Listening on http://%s:%d (HA notify.%s, session TTL %ds)",
+        "Listening on http://%s:%d (users=%s, session TTL %ds)",
         cfg.listen_host,
         cfg.listen_port,
-        cfg.ha_notify_service,
+        ",".join(sorted(state.user_targets)),
         cfg.session_ttl_seconds,
     )
     try:

@@ -18,19 +18,22 @@ in
       description = "Local Home Assistant base URL.";
     };
 
-    haNotifyService = mkOption {
-      type = types.str;
-      default = "mobile_app_fphone";
-      description = "Home Assistant notify.* target service name (without the 'notify.' prefix).";
+    userTargets = mkOption {
+      type = types.attrsOf types.str;
+      default = {
+        nathan = "mobile_app_nphone_p10pro";
+        "nathan@nathan.gs" = "mobile_app_nphone_p10pro";
+        femke = "mobile_app_fphone";
+      };
+      description = "Map of nginx Basic Auth usernames to Home Assistant notify.* service names (without 'notify.').";
     };
 
     haTokenFile = mkOption {
       type = types.str;
-      default = "/var/lib/photoprism-ha-auth/ha-token";
+      default = toString (pkgs.writeText "photoprism-ha-token" config.secrets.home-assistant.llat.photoprism-ha-auth);
       description = ''
         Path to a file containing a Home Assistant long-lived access token.
-        Read on each approval push so creating or rotating the token does not
-        require restarting the service or storing it in the Nix store.
+        Defaults to config.secrets.home-assistant.llat.photoprism-ha-auth.
       '';
     };
 
@@ -72,7 +75,7 @@ in
           "--host 127.0.0.1"
           "--port ${toString cfg.port}"
           "--ha-url ${lib.escapeShellArg cfg.haUrl}"
-          "--ha-notify-service ${lib.escapeShellArg cfg.haNotifyService}"
+          "--user-targets-json ${lib.escapeShellArg (builtins.toJSON cfg.userTargets)}"
           "--ha-token-file ${lib.escapeShellArg cfg.haTokenFile}"
           "--session-key-file /var/lib/photoprism-ha-auth/session.key"
           "--session-ttl ${toString cfg.sessionTtlSeconds}"
