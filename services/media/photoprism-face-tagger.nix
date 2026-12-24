@@ -43,6 +43,7 @@ let
       ../../ext/face-tagger/face_engine.py
       ../../ext/face-tagger/tag_photos.py
       ../../ext/face-tagger/manage_unknowns.py
+      ../../ext/face-tagger/review_unknowns.py
     ];
   };
 
@@ -64,6 +65,13 @@ let
     set -euo pipefail
     export FT_WORK_DIR="${workDir}"
     "${pythonEnv}/bin/python3" "${scriptDir}/manage_unknowns.py" ignore "$@"
+  '';
+
+  reviewCmd = pkgs.writeShellScriptBin "photoprism-face-review" ''
+    set -euo pipefail
+    export FT_WORK_DIR="${workDir}"
+    export FT_MODEL_DIR="${modelDir}"
+    "${pythonEnv}/bin/python3" "${scriptDir}/review_unknowns.py" "$@"
   '';
 
   runScript = pkgs.writeShellScript "photoprism-face-tagger-run" ''
@@ -102,6 +110,7 @@ in
     clusterCmd
     renameCmd
     ignoreCmd
+    reviewCmd
   ];
 
   systemd.tmpfiles.rules = [
