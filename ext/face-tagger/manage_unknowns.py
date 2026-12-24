@@ -355,16 +355,85 @@ def cmd_rename_person(old_name: str, new_name: str):
     print(f"Migrated {old_label} -> {new_label} on {migrated} photos (errors={errors}).")
 
 
-def cmd_rename(cluster_slug: str, person_name: str):
+def load_valid_groups(work_dir: str) -> list[str]:
+    path = f"{work_dir}/people.json"
+    if not os.path.isfile(path):
+        return []
+    with open(path, "r", encoding="utf-8") as f:
+        cfg = json.load(f)
+    g_prios = cfg.get("group_priorities") or {}
+    return list(g_prios.keys())
+
+
+def assign_person_group(person_name: str, group: str, work_dir: str):
+    """Assign a person's slug to a group in people.json (atomic write)."""
+    path = f"{work_dir}/people.json"
+    if not os.path.isfile(path):
+        return
+    with open(path, "r", encoding="utf-8") as f:
+        cfg = json.load(f)
+    g_prios = cfg.get("group_priorities") or {}
+    if group not in g_prios:
+        valid = ", ".join(g_prios.keys())
+        print(f"Unknown group '{group}'. Valid groups: {valid}")
+        sys.exit(1)
+    pslug = slugify(person_name)
+    groups = cfg.setdefault("groups", {})
+    for g in list(groups.keys()):
+        if pslug in groups[g]:
+            groups[g] = [x for x in groups[g] if x != pslug]
+    groups.setdefault(group, []).append(pslug)
+    groups[group] = sorted(set(groups[group]))
+    cfg["core_family"] = groups.get("core_family", [])
+    cfg["extended_family"] = sorted(
+        set(groups.get("close_family", []))
+        | set(groups.get("family", []))
+        | set(groups.get("distant_family", []))
+    )
+    cfg["work_people"] = sorted(
+        set(groups.get("close_work", []))
+        | set(groups.get("work", []))
+        | set(groups.get("distant_work", []))
+    )
+    tmp = f"{path}.tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(cfg, f, indent=2, ensure_ascii=False)
+        f.write("\n")
+    os.replace(tmp, path)
+    print(f"Assigned '{pslug}' to group '{group}' (prio={g_prios[group]}) in {path}")
+
+
+def cmd_rename(cluster_slug: str, person_name: str, group: str | None = None):
     cluster_slug = cluster_slug.strip()
     person_name = person_name.strip()
+    group = group.strip() if group else None
+    valid_groups = load_valid_groups(WORK_DIR)
+
     if not cluster_slug or not person_name:
-        print("Usage: photoprism-face-rename <unknown-XX | Existing Name> <New Name>")
+        print("Usage: photoprism-face-rename <unknown-XX> \"<Name>\" <group>")
+        print("       photoprism-face-rename \"<Existing Name>\" \"<New Name>\" [group]")
+        if valid_groups:
+            print(f"Groups: {', '.join(valid_groups)}")
         sys.exit(1)
 
     if not cluster_slug.lower().startswith("unknown-"):
+        if group and valid_groups and group not in valid_groups:
+            print(f"Unknown group '{group}'. Valid groups: {', '.join(valid_groups)}")
+            sys.exit(1)
         cmd_rename_person(cluster_slug, person_name)
+        if group:
+            assign_person_group(person_name, group, WORK_DIR)
         return
+
+    if valid_groups:
+        if not group:
+            print("Error: <group> is required when renaming an unknown-XX cluster.")
+            print("Usage: photoprism-face-rename <unknown-XX> \"<Name>\" <group>")
+            print(f"Valid groups: {', '.join(valid_groups)}")
+            sys.exit(1)
+        if group not in valid_groups:
+            print(f"Unknown group '{group}'. Valid groups: {', '.join(valid_groups)}")
+            sys.exit(1)
 
     cluster_slug = cluster_slug.lower()
     target_label = f"person-{slugify(person_name)}"
@@ -517,6 +586,8 @@ def cmd_rename(cluster_slug: str, person_name: str):
         f"(retroactively matched {len(retro_face_ids)} other unknown faces across {extra_photos} extra photos; "
         f"cleared has-unknown on {cleared_hu})."
     )
+    if group:
+        assign_person_group(person_name, group, WORK_DIR)
     print("Future photos of this person will be tagged automatically by face-tagger.")
 
 
@@ -700,9 +771,14 @@ def main():
         cmd_cluster()
     elif cmd == "rename":
         if len(sys.argv) < 4:
-            print("Usage: photoprism-face-rename <unknown-XX> <Name>")
+            valid = load_valid_groups(WORK_DIR)
+            print("Usage: photoprism-face-rename <unknown-XX> \"<Name>\" <group>")
+            print("       photoprism-face-rename \"<Existing Name>\" \"<New Name>\" [group]")
+            if valid:
+                print(f"Valid groups: {', '.join(valid)}")
             sys.exit(1)
-        cmd_rename(sys.argv[2], " ".join(sys.argv[3:]))
+        group_arg = sys.argv[4] if len(sys.argv) >= 5 else None
+        cmd_rename(sys.argv[2], sys.argv[3], group_arg)
     elif cmd == "ignore":
         if len(sys.argv) < 3:
             print("Usage: photoprism-face-ignore <unknown-XX> [note]")
