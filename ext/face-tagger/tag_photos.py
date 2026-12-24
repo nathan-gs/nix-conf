@@ -159,10 +159,10 @@ def format_people_names(names: list[str]) -> str:
 
 
 def fix_person_title(photo_uid: str, slug_to_name: dict[str, str]):
-    """Replace PhotoPrism auto-generated 'Person-*' title prefix with tagged people's names."""
+    """Replace PhotoPrism 'Person-*' title prefix or fill completely empty titles with tagged people."""
     detail = api_get_json(f"/photos/{photo_uid}")
     title = (detail.get("Title") or "").strip()
-    if not title.lower().startswith("person-"):
+    if title and not title.lower().startswith("person-"):
         return False
     person_slugs = sorted(
         l["Label"]["Slug"]
@@ -179,6 +179,8 @@ def fix_person_title(photo_uid: str, slug_to_name: dict[str, str]):
     if " / " in title:
         _, rest = title.split(" / ", 1)
         new_title = f"{people_str} / {rest}"
+    elif not title and int(detail.get("Year") or 0) > 1900:
+        new_title = f"{people_str} / {int(detail['Year'])}"
     else:
         new_title = people_str
     if len(new_title) > 100:
