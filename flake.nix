@@ -67,7 +67,6 @@
         wireguard2mqtt = mkScriptTest "wireguard2mqtt" "test-wireguard2mqtt.sh";
         blocky-stats2mqtt = mkScriptTest "blocky-stats2mqtt" "test-blocky-stats2mqtt.sh";
         server-health2mqtt = mkScriptTest "server-health2mqtt" "test-server-health2mqtt.sh";
-        photoprism-prioritize = mkScriptTest "photoprism-prioritize" "test-photoprism-prioritize.sh";
         photoprism-ha-auth = pkgs.runCommand "test-photoprism-ha-auth" {
           nativeBuildInputs = [ pkgs.python3 ];
         } ''

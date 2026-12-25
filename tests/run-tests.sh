@@ -8,8 +8,7 @@ for t in \
   "${REPO_ROOT}/tests/test-network2mqtt.sh" \
   "${REPO_ROOT}/tests/test-wireguard2mqtt.sh" \
   "${REPO_ROOT}/tests/test-blocky-stats2mqtt.sh" \
-  "${REPO_ROOT}/tests/test-server-health2mqtt.sh" \
-  "${REPO_ROOT}/tests/test-photoprism-prioritize.sh"; do
+  "${REPO_ROOT}/tests/test-server-health2mqtt.sh"; do
   if ! bash "$t"; then
     FAILED=$(( FAILED + 1 ))
   fi

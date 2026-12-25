@@ -66,7 +66,7 @@ The flake's `nixosConfigurations` are keyed by hostname (`nhtpc`, `nnas`), so `-
 - `smarthome.nix` + `smarthome/` — Home Assistant config tree, only imported by `nhtpc`. Heavily nested by domain (`energy/`, `hvac/`, `occupancy/`, …).
 - `lib/ha.nix` — helpers (`sensor.*`, `genId`, …) for building Home Assistant entity attrsets. Use these instead of hand-writing entity dicts.
 - `lib/mqtt-discovery.nix` — shared MQTT discovery payload & hardened systemd unit builders used by `*2mqtt` services and `blocky.nix`.
-- `ext/` — runtime shell scripts invoked by systemd units (`*2mqtt.sh`, `mqtt-lib.sh`, `photoprism-prioritize.sh`).
+- `ext/` — runtime shell scripts invoked by systemd units (`*2mqtt.sh`, `mqtt-lib.sh`).
 - `pkgs/` — vendored package definitions for things not in nixpkgs or pinned to a specific version.
 - `manual/` — notes and one-off SQL/JSON; not imported by Nix.
 

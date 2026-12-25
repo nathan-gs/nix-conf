@@ -139,16 +139,12 @@
       DynamicUser = lib.mkOverride 0 false;
       User = lib.mkOverride 0 "nathan";
       Group = lib.mkOverride 0 "media";
+      # With face/classification disabled and PHOTOPRISM_WORKERS=2, cap at 2 cores
+      # and yield under contention instead of running a polling prioritize daemon.
+      CPUQuota = "200%";
+      CPUWeight = 50;
+      Nice = 10;
     };
-  };
-
-
-
-  systemd.services.photoprism-prioritize = {
-    description = "Dynamically adjust PhotoPrism CPUQuota based on recent activity";
-    wantedBy = [ "multi-user.target" ];
-    path = [ pkgs.gawk pkgs.busybox ];
-    script = ''source ${../../ext/photoprism-prioritize.sh}'';
   };
 
   services.mysql = {
