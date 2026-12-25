@@ -56,6 +56,14 @@ in
       # (e.g. ACP/registry agents installed by T3 Code); the t3 wrapper
       # itself prepends claude, codex, gh, and git.
       PATH = lib.mkForce "/home/nathan/.local/bin:/run/wrappers/bin:/run/current-system/sw/bin";
+      # Keep tracing from flooding server.trace.ndjson (~1.8 GB/day of Effect
+      # timing spans on the NVMe) while still recording warnings/errors.
+      T3CODE_TRACE_TIMING_ENABLED = "false";
+      T3CODE_TRACE_MIN_LEVEL = "Warn";
+      # Explicitly disable PostHog analytics (also set by nixpkgs wrapper) and
+      # OpenTelemetry / relay tracing exports.
+      T3CODE_TELEMETRY_ENABLED = "false";
+      T3CODE_OTEL_SDK_DISABLED = "true";
     };
 
     serviceConfig = {
@@ -64,6 +72,8 @@ in
       Group = "users";
       WorkingDirectory = "/home/nathan";
       ExecStart = "${t3codePkg}/bin/t3 serve --host 127.0.0.1 --port ${toString port}";
+      # `t3 serve` exits 130 when stopped via SIGTERM during restarts/switches.
+      SuccessExitStatus = [ 130 ];
       # Match upstream boot-service resilience: keep the server alive if a
       # child tool OOMs, and SIGTERM the main process first so SQLite WAL
       # checkpoints cleanly before any stragglers are killed.
@@ -76,50 +86,6 @@ in
       Restart = "always";
       RestartSec = 5;
     };
-  };
-
-  # Nightly WAL-safe backup of T3 Code threads, settings, themes, and
-  # attachments to the btrfs-snapshotted OneDrive backup folder. Scheduled
-  # right after home-assistant-backup (03:42) so it reuses the same disk wake
-  # window and completes before OneDrive syncs (09:00). Secrets/auth tokens are
-  # omitted on purpose; clients can re-pair on restore.
-  systemd.services.t3code-backup = {
-    description = "T3 Code userdata backup";
-    path = [ pkgs.coreutils pkgs.gnutar pkgs.gzip pkgs.sqlite ];
-    unitConfig.RequiresMountsFor = "/media/documents";
-    serviceConfig = {
-      Type = "oneshot";
-      User = "nathan";
-      Group = "users";
-    };
-    script = ''
-      set -euo pipefail
-      userdata="/home/nathan/.t3/userdata"
-      target="/media/documents/nathan/onedrive_nathan_personal/backup"
-
-      if [ ! -d "$userdata" ]; then
-        exit 0
-      fi
-
-      mkdir -pm 0775 "$target"
-      stage="$(mktemp -d)"
-      trap 'rm -rf "$stage"' EXIT
-
-      if [ -f "$userdata/statev2.sqlite" ]; then
-        sqlite3 "$userdata/statev2.sqlite" ".backup '$stage/statev2.sqlite'"
-      fi
-
-      for item in settings.json keybindings.json environment-id themes attachments; do
-        if [ -e "$userdata/$item" ]; then
-          cp -a "$userdata/$item" "$stage/"
-        fi
-      done
-
-      tmp_archive="$target/.t3code.tar.gz.tmp"
-      tar -czf "$tmp_archive" -C "$stage" .
-      mv -f "$tmp_archive" "$target/t3code.tar.gz"
-    '';
-    startAt = "*-*-* 03:45:00";
   };
 
   # Single-label *.l.nathan.gs and *.wg.nathan.gs names match the
