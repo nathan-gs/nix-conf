@@ -42,10 +42,15 @@ let
     threads = "2"
   '';
 
-  extraConfig = lib.optionalString isScheduled ''
-    download_only = "true"
-    force_session_upload = "false"
-  '';
+  extraConfig =
+    if isScheduled then ''
+      download_only = "true"
+      force_session_upload = "false"
+    '' else ''
+      # Default is 12 cycles (12 * 300s = 60m), which re-scans all ~125k items
+      # every ~75 minutes (~11 min wall time, ~5% avg CPU). 288 = once per day.
+      monitor_fullscan_frequency = "288"
+    '';
 
   modeFlag = if isScheduled then "--sync" else "--monitor";
   scriptName = if isScheduled then "onedrive-nnas" else "onedrive-nhtpc";
@@ -55,8 +60,7 @@ let
   # or onedrive's own `.config.backup` (which onedrive updates once a resync
   # is accepted). In monitor mode the resync runs as a separate one-shot
   # `--sync` before `exec onedrive --monitor` so `--resync` does not remain in
-  # the long-running daemon's argv (which otherwise triggers periodic full scans
-  # every ~75 minutes).
+  # the long-running daemon's argv.
   configFile = pkgs.writeText "${scriptName}-config" (baseConfig + extraConfig);
 
   startScript = pkgs.writeShellScript "${scriptName}-start" ''
