@@ -50,11 +50,13 @@ let
   modeFlag = if isScheduled then "--sync" else "--monitor";
   scriptName = if isScheduled then "onedrive-nnas" else "onedrive-nhtpc";
 
-  # Installs the Nix-generated config into confDir and passes
+  # Installs the Nix-generated config into confDir and runs
   # `--resync --resync-auth` ONLY when the config differs from either `config`
   # or onedrive's own `.config.backup` (which onedrive updates once a resync
-  # is accepted). Normal restarts skip `--resync`, and an interrupted resync
-  # retries cleanly on the next start.
+  # is accepted). In monitor mode the resync runs as a separate one-shot
+  # `--sync` before `exec onedrive --monitor` so `--resync` does not remain in
+  # the long-running daemon's argv (which otherwise triggers periodic full scans
+  # every ~75 minutes).
   configFile = pkgs.writeText "${scriptName}-config" (baseConfig + extraConfig);
 
   startScript = pkgs.writeShellScript "${scriptName}-start" ''
@@ -62,15 +64,18 @@ let
     confdir="${confDir}"
     src="${configFile}"
 
-    extra=()
     if ! ${pkgs.diffutils}/bin/cmp -s "$src" "$confdir/config" \
        || ! ${pkgs.diffutils}/bin/cmp -s "$src" "$confdir/.config.backup"; then
       echo "onedrive: config changed, installing new config and running --resync"
       ${pkgs.coreutils}/bin/install -m 0644 "$src" "$confdir/config"
-      extra=(--resync --resync-auth)
+      ${if isScheduled then ''
+        exec ${pkgs.onedrive}/bin/onedrive --sync --confdir="$confdir" --resync --resync-auth
+      '' else ''
+        ${pkgs.onedrive}/bin/onedrive --sync --confdir="$confdir" --resync --resync-auth
+      ''}
     fi
 
-    exec ${pkgs.onedrive}/bin/onedrive ${modeFlag} --confdir="$confdir" "''${extra[@]}"
+    exec ${pkgs.onedrive}/bin/onedrive ${modeFlag} --confdir="$confdir"
   '';
 in
 {
