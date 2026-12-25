@@ -144,15 +144,13 @@ in
     };
   };
 
-  # Timer disabled while reviewing in manual 1,000-photo batches.
-  # Re-enable after the backfill completes.
-  # systemd.timers.photoprism-face-tagger = {
-  #   description = "Daily incremental InsightFace photo tagging";
-  #   wantedBy = [ "timers.target" ];
-  #   timerConfig = {
-  #     OnCalendar = "*-*-* 06:00:00";
-  #     Persistent = true;
-  #     RandomizedDelaySec = "15m";
-  #   };
-  # };
+  systemd.timers.photoprism-face-tagger = {
+    description = "Daily incremental InsightFace photo tagging";
+    wantedBy = [ "timers.target" ];
+    timerConfig = {
+      OnCalendar = "*-*-* 06:00:00";
+      Persistent = true;
+      RandomizedDelaySec = "15m";
+    };
+  };
 }
